@@ -7,6 +7,7 @@ A portfolio system for a fictional coaching business, **"Bright Path Coaching"**
 
 ## Live demo
 
+- 👤 Portfolio and case studies: https://narasimha-automation.vercel.app
 - 🌐 API docs: https://servicedesk-api-tpzr.onrender.com/scalar
 - 📮 Postman / Insomnia: import `https://servicedesk-api-tpzr.onrender.com/openapi/v1.json`, then add an `X-Api-Key` header.
 - ❤️ Health: https://servicedesk-api-tpzr.onrender.com/health
