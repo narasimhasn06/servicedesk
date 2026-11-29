@@ -66,7 +66,7 @@ Telegram Bot API · SMTP
 
 ## Demo & code
 
-- ▶️ 90-sec video: https://www.loom.com/share/3dd8788069004ab7909ea9e9407cc0e3
+- ▶️ 5-min video: https://www.loom.com/share/3dd8788069004ab7909ea9e9407cc0e3
 - 💻 Workflows: [`/automations`](../../automations)
 - 🌐 API docs: https://servicedesk-api-tpzr.onrender.com/scalar
 

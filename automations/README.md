@@ -2,7 +2,7 @@
 
 Four n8n workflows connect the website form, the ServiceDesk API, a Google Sheet "CRM", email and Telegram, so no lead is copied by hand, the owner starts each day with yesterday's numbers, and no failure goes unnoticed.
 
-▶️ **90-second demo:** https://www.loom.com/share/3dd8788069004ab7909ea9e9407cc0e3 · 📄 Case study: [Automated lead handling](../docs/case-studies/02-lead-automation.md)
+▶️ **5-minute demo:** https://www.loom.com/share/3dd8788069004ab7909ea9e9407cc0e3 · 📄 Case study: [Automated lead handling](../docs/case-studies/02-lead-automation.md)
 
 | Workflow | File | What it does | Status |
 |---|---|---|---|
