@@ -59,8 +59,29 @@ Requirements: .NET 10 SDK, Docker Desktop.
 5. Run: `dotnet run --project api/src/ServiceDesk.Api --launch-profile https`
 6. Open `https://localhost:7086/scalar` — migrations and sample data are applied automatically in Development.
 7. Optional, for payments: set Razorpay **test** keys and your webhook secret as user-secrets
-   (`Razorpay:KeyId`, `Razorpay:KeySecret`, `Razorpay:WebhookSecret`). Test webhooks locally with
-   `tools/send-razorpay-test-webhook.ps1`.
+   (`Razorpay:KeyId`, `Razorpay:KeySecret`, `Razorpay:WebhookSecret`), for example:
+
+   ```powershell
+   dotnet user-secrets set "Razorpay:KeyId" "rzp_test_xxxxxxxx" --project api/src/ServiceDesk.Api
+   dotnet user-secrets set "Razorpay:KeySecret" "<test-key-secret>" --project api/src/ServiceDesk.Api
+   dotnet user-secrets set "Razorpay:WebhookSecret" "<webhook-secret>" --project api/src/ServiceDesk.Api
+   ```
+
+   Then test webhooks locally without a real payment. With the API running, create a payment link
+   (`POST /api/bookings/{id}/payment-link`), copy its `plink_...` id, and from the repo root run:
+
+   ```powershell
+   # Valid, signed webhook -> 200, booking marked Paid (AmountPaise = amount x 100, e.g. 150000 = Rs 1,500)
+   powershell -ExecutionPolicy Bypass -File tools/send-razorpay-test-webhook.ps1 -PaymentLinkId plink_XXXXXXXX -AmountPaise 150000 -Secret "<webhook-secret>" -EventId evt_test_1
+
+   # Same EventId again (a Razorpay retry) -> 200, processed only once
+   powershell -ExecutionPolicy Bypass -File tools/send-razorpay-test-webhook.ps1 -PaymentLinkId plink_XXXXXXXX -AmountPaise 150000 -Secret "<webhook-secret>" -EventId evt_test_1
+
+   # Body changed after signing (forged) -> 400, rejected
+   powershell -ExecutionPolicy Bypass -File tools/send-razorpay-test-webhook.ps1 -PaymentLinkId plink_XXXXXXXX -AmountPaise 150000 -Secret "<webhook-secret>" -Tamper
+   ```
+
+   Add `-Url https://servicedesk-api-tpzr.onrender.com/webhooks/razorpay` to target the live API instead.
 8. Optional, for AI triage: set a Gemini API key with `dotnet user-secrets set "Ai:ApiKey" "<key>"`
    (endpoint, model and services are in `appsettings.json`).
 
