@@ -1,5 +1,7 @@
 # SQL performance — making a slow dashboard query fast
 
+▶️ 3-min narrated walkthrough: https://youtu.be/GZ09noZFDWU
+
 **Service:** Database & API work · demo project ("Bright Path Coaching"), measured on a local copy with test data
 
 ## The problem

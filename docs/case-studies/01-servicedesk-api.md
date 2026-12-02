@@ -51,7 +51,8 @@ Docker · Render · GitHub Actions
 
 ## Demo & code
 
-- ▶️ 4-min video: https://www.loom.com/share/e965400f6e964281bf17b47d6e8a5820
+- ▶️ 6-min narrated walkthrough (YouTube): https://youtu.be/DUWLKxACOVs
+- 🎥 4-min live demo recording (Loom): https://www.loom.com/share/e965400f6e964281bf17b47d6e8a5820
 - 🌐 Live API docs: https://servicedesk-api-tpzr.onrender.com/scalar
 - ❤️ Health check: https://servicedesk-api-tpzr.onrender.com/health
 - 💻 Code: [`/api`](../../api)

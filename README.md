@@ -14,6 +14,20 @@ A portfolio system for a fictional coaching business, **"Bright Path Coaching"**
 - 🔑 Endpoints require an `X-Api-Key` header — contact me for a demo key.
 - ⏳ Hosted on a free plan: the first request after 15 idle minutes can take up to a minute while the service wakes up.
 
+## Videos
+
+[![ServiceDesk full walkthrough (6 min)](docs/videos/walkthrough-thumbnail.jpg)](https://youtu.be/DUWLKxACOVs)
+
+| Video | Length |
+|---|---|
+| [ServiceDesk full walkthrough: structure, endpoints, AI triage, SQL tuning](https://youtu.be/DUWLKxACOVs) | 6 min |
+| [n8n lead automation: form to CRM, alerts and daily report](https://youtu.be/XG9QPA3W_bQ) | 3 min |
+| [Razorpay payments that can't be faked or counted twice](https://youtu.be/qS0GRJHTNQM) | 3 min |
+| [AI lead triage with guardrails and a 20/20 evaluation](https://youtu.be/97fQ33Jr8lo) | 3 min |
+| [SQL performance tuning: 70 ms to 14 ms](https://youtu.be/GZ09noZFDWU) | 3 min |
+
+All videos have English captions. Channel: [@narasimha-automation](https://www.youtube.com/@narasimha-automation)
+
 ## The problem
 
 Leads arrive from a website form and get copied into a spreadsheet by hand. Replies take hours,

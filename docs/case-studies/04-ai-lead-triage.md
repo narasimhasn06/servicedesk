@@ -76,7 +76,8 @@ PostgreSQL (Neon) · n8n · Telegram · xUnit
 
 ## Demo & code
 
-- ▶️ 3-min video: https://www.loom.com/share/7b8b86872c714b698a29a50ed46adb8f
+- ▶️ 3-min narrated walkthrough (YouTube): https://youtu.be/97fQ33Jr8lo
+- 🎥 3-min live demo recording (Loom): https://www.loom.com/share/7b8b86872c714b698a29a50ed46adb8f
 - 📄 Data-access spec: [`ai/DATA-ACCESS-SPEC.md`](../../ai/DATA-ACCESS-SPEC.md)
 - 🧪 Evaluation set and results: [`ai/eval/`](../../ai/eval)
 - 💻 Code: [`Ai/`](../../api/src/ServiceDesk.Api/Ai) · [`AiController`](../../api/src/ServiceDesk.Api/Controllers/AiController.cs)

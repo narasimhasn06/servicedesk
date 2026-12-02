@@ -68,7 +68,8 @@ ASP.NET Core (.NET 10) · Razorpay Payment Links API + webhooks (test mode) · E
 
 ## Demo & code
 
-- ▶️ 4-min video: https://www.loom.com/share/4fb56abe17c74f64b2d7421565192011
+- ▶️ 3-min narrated walkthrough (YouTube): https://youtu.be/qS0GRJHTNQM
+- 🎥 4-min live demo recording (Loom): https://www.loom.com/share/4fb56abe17c74f64b2d7421565192011
 - 💻 Code: [`WebhooksController`](../../api/src/ServiceDesk.Api/Controllers/WebhooksController.cs),
   [`RazorpaySignature`](../../api/src/ServiceDesk.Api/Payments/RazorpaySignature.cs),
   [`RazorpayClient`](../../api/src/ServiceDesk.Api/Payments/RazorpayClient.cs)
