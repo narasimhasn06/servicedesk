@@ -53,8 +53,8 @@ Docker · Render · GitHub Actions
 
 - ▶️ 6-min narrated walkthrough (YouTube): https://youtu.be/DUWLKxACOVs
 - 🎥 4-min live demo recording (Loom): https://www.loom.com/share/e965400f6e964281bf17b47d6e8a5820
-- 🌐 Live API docs: https://servicedesk-api-tpzr.onrender.com/scalar
-- ❤️ Health check: https://servicedesk-api-tpzr.onrender.com/health
+- 🌐 Live API docs: https://servicedesk.narasimhasn.com/scalar
+- ❤️ Health check: https://servicedesk.narasimhasn.com/health
 - 💻 Code: [`/api`](../../api)
 
 _The demo runs on a free plan, so the first request after 15 idle minutes can take up to a minute._

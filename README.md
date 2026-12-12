@@ -7,10 +7,10 @@ A portfolio system for a fictional coaching business, **"Bright Path Coaching"**
 
 ## Live demo
 
-- 👤 Portfolio and case studies: https://narasimha-automation.vercel.app
-- 🌐 API docs: https://servicedesk-api-tpzr.onrender.com/scalar
-- 📮 Postman / Insomnia: import `https://servicedesk-api-tpzr.onrender.com/openapi/v1.json`, then add an `X-Api-Key` header.
-- ❤️ Health: https://servicedesk-api-tpzr.onrender.com/health
+- 👤 Portfolio and case studies: https://narasimhasn.com
+- 🌐 API docs: https://servicedesk.narasimhasn.com/scalar
+- 📮 Postman / Insomnia: import `https://servicedesk.narasimhasn.com/openapi/v1.json`, then add an `X-Api-Key` header.
+- ❤️ Health: https://servicedesk.narasimhasn.com/health
 - 🔑 Endpoints require an `X-Api-Key` header — contact me for a demo key.
 - ⏳ Hosted on a free plan: the first request after 15 idle minutes can take up to a minute while the service wakes up.
 
@@ -95,7 +95,7 @@ Requirements: .NET 10 SDK, Docker Desktop.
    powershell -ExecutionPolicy Bypass -File tools/send-razorpay-test-webhook.ps1 -PaymentLinkId plink_XXXXXXXX -AmountPaise 150000 -Secret "<webhook-secret>" -Tamper
    ```
 
-   Add `-Url https://servicedesk-api-tpzr.onrender.com/webhooks/razorpay` to target the live API instead.
+   Add `-Url https://servicedesk.narasimhasn.com/webhooks/razorpay` to target the live API instead.
 8. Optional, for AI triage: set a Gemini API key with `dotnet user-secrets set "Ai:ApiKey" "<key>"`
    (endpoint, model and services are in `appsettings.json`).
 

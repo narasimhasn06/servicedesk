@@ -75,7 +75,7 @@ ASP.NET Core (.NET 10) · Razorpay Payment Links API + webhooks (test mode) · E
   [`RazorpayClient`](../../api/src/ServiceDesk.Api/Payments/RazorpayClient.cs)
 - 🧪 Test tool: [`tools/send-razorpay-test-webhook.ps1`](../../tools/send-razorpay-test-webhook.ps1) —
   sends a correctly signed, replayed or tampered event
-- 🌐 API docs: https://servicedesk-api-tpzr.onrender.com/scalar
+- 🌐 API docs: https://servicedesk.narasimhasn.com/scalar
 
 _The demo API runs on a free plan: a payment made while it sleeps may time out on Razorpay's first
 delivery; Razorpay retries and the booking is still marked Paid exactly once._

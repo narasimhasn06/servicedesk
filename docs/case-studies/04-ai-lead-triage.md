@@ -82,7 +82,7 @@ PostgreSQL (Neon) · n8n · Telegram · xUnit
 - 🧪 Evaluation set and results: [`ai/eval/`](../../ai/eval)
 - 💻 Code: [`Ai/`](../../api/src/ServiceDesk.Api/Ai) · [`AiController`](../../api/src/ServiceDesk.Api/Controllers/AiController.cs)
 - 🔁 Workflow: [`automations/lead-intake.json`](../../automations/lead-intake.json)
-- 🌐 API docs: https://servicedesk-api-tpzr.onrender.com/scalar
+- 🌐 API docs: https://servicedesk.narasimhasn.com/scalar
 
 ## What I'd do next for a real client
 
