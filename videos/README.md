@@ -1,7 +1,9 @@
 # Documentation walkthrough videos
 
-One narrated walkthrough per document in [`/docs`](../docs). 1920×1080, 30 fps, burnt-in captions,
-synthetic (espeak-ng MBROLA) narration. Each video follows its document section by section.
+One narrated walkthrough per document in [`/docs`](../docs). Each video is 1920×1080, 30 fps, with burnt-in
+captions and narration by the Kokoro neural text-to-speech voice (af_heart), mixed to −15 LUFS in stereo — the same
+voice as the ClaimsDesk walkthroughs. Diagrams come from the Mermaid sources in the documents; tall or wide diagrams
+pan slowly so the text stays readable. Each video follows its document section by section.
 
 | # | Video | Document |
 |---|---|---|
