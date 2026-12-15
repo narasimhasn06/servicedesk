@@ -1,5 +1,6 @@
 using FluentValidation;
 using ServiceDesk.Api.Contracts;
+using ServiceDesk.Api.Infrastructure;
 
 namespace ServiceDesk.Api.Validation;
 
@@ -8,7 +9,7 @@ public class CreateCustomerRequestValidator : AbstractValidator<CreateCustomerRe
     public CreateCustomerRequestValidator()
     {
         RuleFor(x => x.Name).NotEmpty().MaximumLength(200);
-        RuleFor(x => x.Email).NotEmpty().EmailAddress().MaximumLength(320);
+        RuleFor(x => x.Email).NotEmpty().EmailAddress().MaximumLength(EmailAddresses.MaxLength);
         RuleFor(x => x.Phone)
             .Matches(@"^\+?[0-9 \-]{7,30}$").WithMessage("Phone may contain digits, spaces, '-' and a leading '+'.")
             .When(x => !string.IsNullOrWhiteSpace(x.Phone));
@@ -20,7 +21,7 @@ public class UpdateCustomerRequestValidator : AbstractValidator<UpdateCustomerRe
     public UpdateCustomerRequestValidator()
     {
         RuleFor(x => x.Name).NotEmpty().MaximumLength(200);
-        RuleFor(x => x.Email).NotEmpty().EmailAddress().MaximumLength(320);
+        RuleFor(x => x.Email).NotEmpty().EmailAddress().MaximumLength(EmailAddresses.MaxLength);
         RuleFor(x => x.Phone)
             .Matches(@"^\+?[0-9 \-]{7,30}$").WithMessage("Phone may contain digits, spaces, '-' and a leading '+'.")
             .When(x => !string.IsNullOrWhiteSpace(x.Phone));
@@ -71,7 +72,7 @@ public class LeadIntakeRequestValidator : AbstractValidator<LeadIntakeRequest>
     public LeadIntakeRequestValidator()
     {
         RuleFor(x => x.Name).NotEmpty().MaximumLength(200);
-        RuleFor(x => x.Email).NotEmpty().EmailAddress().MaximumLength(320);
+        RuleFor(x => x.Email).NotEmpty().EmailAddress().MaximumLength(EmailAddresses.MaxLength);
         RuleFor(x => x.Phone)
             .Matches(@"^\+?[0-9 \-]{7,30}$").WithMessage("Phone may contain digits, spaces, '-' and a leading '+'.")
             .When(x => !string.IsNullOrWhiteSpace(x.Phone));

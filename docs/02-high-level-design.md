@@ -2,7 +2,7 @@
 
 | Item | Value |
 |---|---|
-| Version | 1.0 — 15 December 2026 |
+| Version | 1.1 — 15 December 2026 (review findings fixed) |
 | Author | Narasimha Murthy SN |
 | Scope | Whole system: API, database, n8n automations, AI triage, payments, hosting |
 | Detail level | Components, interfaces, deployment, cross-cutting concerns. Class/method detail is in the [LLD](03-low-level-design.md) |
@@ -191,7 +191,7 @@ erDiagram
   }
 ```
 
-Five tables, five EF Core migrations. All timestamps are stored in UTC; reports convert to IST.
+Five tables, six EF Core migrations (the sixth lower-cases stored emails and adds a case-insensitive unique index). All timestamps are stored in UTC; reports convert to IST.
 Detail: [LLD §5](03-low-level-design.md#5-database-design).
 
 ## 6. Deployment architecture
@@ -213,7 +213,7 @@ flowchart LR
 | Environment | API | Database | Migrations | Seeding |
 |---|---|---|---|---|
 | Development | `dotnet run` (https://localhost:7086) | Docker Postgres via `compose.yaml` | Automatic at start-up | Automatic (`DbSeeder`) |
-| Testing (xUnit) | `WebApplicationFactory`, environment `Testing` | Not touched | None | None |
+| Testing (xUnit) | `WebApplicationFactory`, environment `Testing` | Unit tests: none. Integration tests: throwaway PostgreSQL 17 container (Testcontainers) | All, applied by the test fixture | None (the seeder is tested on its own database) |
 | Production (Render) | Docker image from `api/Dockerfile` | Neon (cloud) | Manual, deliberate step | Only if `SeedDemoData=true`; reset via SQL script |
 
 Configuration is layered: `appsettings.json` (non-secret) → user-secrets (local) → environment variables on Render
@@ -298,13 +298,13 @@ All page-by-page flows: [Flows & architecture](07-system-flows-and-architecture.
 | Performance | Indexes on lead status/createdAt, booking startsAt, covering index for revenue; paging cap 100; N+1 removed |
 | Resilience | AI: timeout + retry + fallback. Razorpay: 15 s timeout → 502. n8n: wake-up, retries, continue-on-error, error workflow |
 | Observability | Health check, request logs, AI usage endpoint, n8n executions list, Telegram failure alerts |
-| CI/CD | GitHub Actions build + test on push/PR; Render auto-deploys the Docker image |
+| CI/CD | GitHub Actions on every push and PR: build, 76 unit tests and 22 PostgreSQL integration tests; Render auto-deploys `main` |
 
 ## 9. Technology stack
 
 C# · ASP.NET Core (.NET 10 LTS, SDK 10.0.400) · Entity Framework Core 10 + Npgsql · Dapper · FluentValidation 12 ·
 Serilog · Microsoft.Extensions.AI 11 (OpenAI client → Gemini `gemini-3.1-flash-lite`) · Scalar + OpenAPI ·
-PostgreSQL 17 / Neon · n8n · Docker · Render · Cloudflare DNS · GitHub Actions · xUnit · Razorpay (test mode) ·
+PostgreSQL 17 / Neon · n8n · Docker · Render · Cloudflare DNS · GitHub Actions · xUnit · Testcontainers · Razorpay (test mode) ·
 Google Sheets · Telegram Bot API · SMTP · PowerShell tools.
 
 ## 10. Design decisions
@@ -318,6 +318,8 @@ Google Sheets · Telegram Bot API · SMTP · PowerShell tools.
 | Webhook signature over raw bytes before parsing | Any re-serialisation would break or weaken the check | Body is buffered in memory |
 | Event id as primary key | Database guarantees exactly-once even under parallel retries | One extra table |
 | Dapper for the dashboard query | Full control of SQL shape for an index-only scan | Raw SQL to maintain |
+| Emails stored lower-case and matched on `lower(Email)` with its own unique index | Same customer whatever the letter case; works for rows saved before the rule | One extra index |
+| Paid only through the verified webhook | Revenue can't be edited by hand; every Paid booking has a payment id | Cash payments need a separate flow |
 | Fixed IST offset instead of a TZ database | India has no DST; identical behaviour on Windows/Linux/Docker | India-only |
 | Migrations manual in production | No surprise schema changes on a live database | One more deploy step |
 
@@ -326,6 +328,5 @@ Google Sheets · Telegram Bot API · SMTP · PowerShell tools.
 - Free hosting: cold starts up to ~1 minute; n8n runs locally, so schedules run only while that machine is on.
 - The payment link is returned to the owner; sending it to the customer is manual.
 - CRM Sync handles at most 100 new leads per run.
-- Intake compares `Email.ToLower()`, which prevents use of the unique email index (noted in `sql/README.md`).
 - The AI free tier may use requests to improve the provider's products; only fictional data is sent.
 - Single tenant, single currency (INR), single time zone (IST).

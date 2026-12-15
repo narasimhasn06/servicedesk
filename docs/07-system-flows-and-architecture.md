@@ -2,7 +2,7 @@
 
 | Item | Value |
 |---|---|
-| Version | 1.0 — 15 December 2026 |
+| Version | 1.1 — 15 December 2026 |
 | Author | Narasimha Murthy SN |
 | Contents | Overall architecture, deployment, the end-to-end journey, **page-by-page flows from start to end**, request pipeline, state machines, scheduled flows and data flow |
 
@@ -235,9 +235,9 @@ flowchart LR
   M --> BO[Bookings]
   M --> RE[Reports]
   M --> AI[AI]
-  CU --> CU1[GET list A-Z, paged] & CU2[GET by id] & CU3[POST create - 409 if email exists] & CU4[PUT update] & CU5[DELETE - 409 if it has leads/bookings]
+  CU --> CU1[GET list A-Z, paged] & CU2[GET by id] & CU3[POST create - 409 if email exists, any case] & CU4[PUT update] & CU5[DELETE - 409 if it has leads/bookings]
   LE --> LE1[GET list, filter by status] & LE2[GET with-customer] & LE3[GET by id - AI fields] & LE4[POST create / intake] & LE5[PATCH status] & LE6[POST triage] & LE7[DELETE]
-  BO --> BO1[GET list, filter by customer] & BO2[POST create - future start, amount 1..10,00,000] & BO3[PUT update] & BO4[DELETE] & BO5[POST payment-link]
+  BO --> BO1[GET list, filter by customer] & BO2[POST create - future start, amount 1..10,00,000] & BO3[PUT update - never to Paid] & BO4[DELETE] & BO5[POST payment-link]
   RE --> RE1[GET daily - default yesterday IST] & RE2[GET top-customers]
   AI --> AI1[POST triage-preview - saves nothing] & AI2[GET usage]
   BO5 --> P7[P7 share link with customer]
@@ -250,14 +250,16 @@ flowchart TD
   A[POST /api/bookings] --> V{Valid? future start,<br/>amount > 0}
   V -- no --> E400[400 field errors]
   V -- yes --> C{Customer exists?}
-  C -- no --> E409[409 Customer not found]
+  C -- no --> E404[404 Customer not found]
   C -- yes --> B[201 booking - Pending]
   B --> L[POST /api/bookings/id/payment-link]
   L --> P{Already Paid?}
   P -- yes --> E409b[409 Already paid]
   P -- no --> X{Link already exists?}
   X -- yes --> R1[200 same link]
-  X -- no --> RZ[Razorpay: create link, amount in paise,<br/>notifications off]
+  X -- no --> K{Razorpay keys set?}
+  K -- no --> E503[503 Payments not configured]
+  K -- yes --> RZ[Razorpay: create link, amount in paise,<br/>notifications off]
   RZ -- error/timeout --> E502[502 Payment provider error]
   RZ -- ok --> R2[200 plink id + rzp.io URL, saved on booking]
 ```
@@ -419,9 +421,13 @@ stateDiagram-v2
   Pending --> Pending: payment link created (link id stored)
   Pending --> Paid: webhook payment_link.paid, amount matches
   Pending --> Failed: PUT (manual)
+  Failed --> Pending: PUT (manual)
+  Paid --> Paid: PUT reschedule (amount locked)
   Paid --> Refunded: PUT (manual)
   Pending --> [*]: DELETE
 ```
+Paid can only be reached through a verified Razorpay webhook; `PUT` to Paid, a Paid booking back to Pending/Failed, or a
+changed amount on a Paid booking is refused with 409 (`BookingRules`).
 
 ### 7.3 AI triage status on a lead
 

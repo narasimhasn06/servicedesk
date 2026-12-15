@@ -33,7 +33,7 @@ public class BookingsController(AppDbContext db, RazorpayClient razorpay) : Cont
     public async Task<ActionResult<Booking>> Create(CreateBookingRequest request)
     {
         if (!await db.Customers.AnyAsync(c => c.Id == request.CustomerId))
-        return Problem(statusCode: StatusCodes.Status409Conflict, title: "Customer not found", detail: $"Customer {request.CustomerId} does not exist.");
+            return Problem(statusCode: StatusCodes.Status404NotFound, title: "Customer not found", detail: $"Customer {request.CustomerId} does not exist.");
 
         var booking = new Booking
         {
@@ -51,6 +51,10 @@ public class BookingsController(AppDbContext db, RazorpayClient razorpay) : Cont
     {
         var booking = await db.Bookings.FindAsync(id);
         if (booking is null) return NotFound();
+
+        var refusal = BookingRules.CheckManualUpdate(booking, request.Amount, request.PaymentStatus);
+        if (refusal is not null)
+            return Problem(statusCode: StatusCodes.Status409Conflict, title: "Payment status can't be changed this way", detail: refusal);
 
         booking.StartsAt = request.StartsAt.ToUniversalTime();
         booking.Amount = request.Amount;
@@ -82,6 +86,10 @@ public class BookingsController(AppDbContext db, RazorpayClient razorpay) : Cont
 
         if (booking.PaymentLinkId is not null)          // one link per booking: calling twice is safe
             return Ok(new PaymentLinkResponse(booking.Id, booking.PaymentLinkId, booking.PaymentLinkUrl!));
+
+        if (!razorpay.IsConfigured)
+            return Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Payments not configured",
+                detail: "Razorpay API keys are not set on the server.");
 
         var customer = await db.Customers.AsNoTracking().FirstAsync(c => c.Id == booking.CustomerId, ct);
 

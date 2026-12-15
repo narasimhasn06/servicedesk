@@ -1,8 +1,7 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
+  push:            # every branch, so a fix is tested before it reaches main
   pull_request:
 
 jobs:
@@ -22,5 +21,5 @@ jobs:
       - name: Build
         run: dotnet build api/ServiceDesk.slnx --no-restore -c Release
 
-      - name: Test
-        run: dotnet test api/ServiceDesk.slnx --no-build -c Release
+      - name: Test (unit + PostgreSQL integration tests; Docker is preinstalled on the runner)
+        run: dotnet test api/ServiceDesk.slnx --no-build -c Release --logger "console;verbosity=normal"

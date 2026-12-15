@@ -4,7 +4,7 @@
 |---|---|
 | Product | ServiceDesk — Lead-to-Payment Automation (demo client: *Bright Path Coaching*) |
 | Document | Software Requirements Specification, use case format |
-| Version | 1.0 |
+| Version | 1.1 (review findings fixed) |
 | Date | 15 December 2026 |
 | Author | Narasimha Murthy SN |
 | Source of truth | Code in this repository (`api/`, `automations/`, `ai/`, `sql/`, `tools/`) as of commit `7fd450d` |
@@ -212,9 +212,9 @@ Business rules: BR-01, BR-02, BR-03, BR-13. Tests: ST-01…ST-06.
 
 **MF**
 1. Client sends the request.
-2. System validates: name required ≤ 200; email required, valid, ≤ 320; phone optional, matches `^\+?[0-9 \-]{7,30}$`; message required, 10–2000 characters; source ≤ 50.
+2. System validates: name required ≤ 200; email required, valid, ≤ 300; phone optional, matches `^\+?[0-9 \-]{7,30}$`; message required, 10–2000 characters; source ≤ 50.
 3. System normalises the email (trim, lower case) and starts a transaction.
-4. System looks up a customer by email (case-insensitive).
+4. System looks up a customer by `lower(Email)` (case-insensitive; served by the `IX_Customers_Email_Lower` index, and also finds rows saved before emails were normalised).
 5. If none exists, system creates one (name and phone trimmed; blank phone → null).
 6. System creates the lead (message trimmed, source defaults to `website-form`, status `New`).
 7. System commits and returns **201 Created** with `{ leadId, customerId, isNewCustomer }` and a `Location` header to the lead.
@@ -314,9 +314,9 @@ Business rules: BR-09…BR-12. Tests: UT-AI-01…UT-AI-07, UT-PII-01…07, ST-20
 | Field | Description |
 |---|---|
 | Endpoint | `POST /api/customers` — body `name`, `email`, `phone?` |
-| Validation | name required ≤ 200; email required, valid, ≤ 320; phone optional pattern (BR-06) |
-| Success | 201 Created with the customer and `Location` header |
-| EF | Email already used by another customer → **409** "Duplicate email" (BR-02); invalid body → 400 |
+| Validation | name required ≤ 200; email required, valid, ≤ 300; phone optional pattern (BR-06) |
+| Success | 201 Created with the customer and `Location` header; name and phone trimmed, email stored trimmed and lower-case (BR-01) |
+| EF | Email already used by another customer, in any letter case → **409** "Duplicate email" (BR-02); invalid body → 400 |
 
 ### UC-13 List and view customers
 `GET /api/customers?page=&pageSize=` → 200 paged list ordered by name (BR-05).
@@ -326,9 +326,9 @@ Business rules: BR-09…BR-12. Tests: UT-AI-01…UT-AI-07, UT-PII-01…07, ST-20
 
 | Field | Description |
 |---|---|
-| Endpoint | `PUT /api/customers/{id}` — body `id`, `name`, `email`, `phone?` (the `id` in the body is not used; the route id wins) |
-| Success | 204 No Content |
-| EF | Not found → 404; email used by a different customer → 409; invalid body → 400 |
+| Endpoint | `PUT /api/customers/{id}` — body `name`, `email`, `phone?` (same validation as UC-12) |
+| Success | 204 No Content; email stored trimmed and lower-case |
+| EF | Not found → 404; email used by a different customer, in any letter case → 409; invalid body → 400 |
 
 ### UC-15 Delete a customer
 
@@ -345,7 +345,7 @@ Business rules: BR-09…BR-12. Tests: UT-AI-01…UT-AI-07, UT-PII-01…07, ST-20
 | Endpoint | `POST /api/bookings` — body `customerId`, `startsAt`, `amount` |
 | Validation | customerId > 0; amount > 0 and ≤ 1,000,000; startsAt in the future (BR-08) |
 | Success | 201 Created; startsAt stored in UTC; paymentStatus `Pending` |
-| EF | Customer does not exist → **409** "Customer not found"; invalid body → 400 |
+| EF | Customer does not exist → **404** "Customer not found" (same as UC-03); invalid body → 400 |
 
 ### UC-17 List and view bookings
 `GET /api/bookings?customerId=&page=&pageSize=` → 200 paged, ordered by start time, optional customer filter.
@@ -358,6 +358,7 @@ Business rules: BR-09…BR-12. Tests: UT-AI-01…UT-AI-07, UT-PII-01…07, ST-20
 | Endpoint | `PUT /api/bookings/{id}` — body `startsAt`, `amount`, `paymentStatus` |
 | Validation | amount > 0 and ≤ 1,000,000; paymentStatus one of Pending, Paid, Refunded, Failed. (Past start times are allowed on update) |
 | Success | 204; startsAt converted to UTC |
+| Rules | BR-22: a booking cannot be set to **Paid** by hand; a Paid booking can only stay Paid (e.g. to reschedule) or become Refunded, and its amount cannot change. Otherwise **409** "Payment status can't be changed this way" with the reason |
 | EF | Not found → 404; invalid body → 400 |
 
 ### UC-19 Delete a booking
@@ -382,7 +383,7 @@ Business rules: BR-09…BR-12. Tests: UT-AI-01…UT-AI-07, UT-PII-01…07, ST-20
 **AF-1 Link already exists:** the existing link is returned; Razorpay is not called again (BR-14).
 **EF-1 Booking already Paid:** **409** "Already paid".
 **EF-2 Razorpay error or 15 s timeout:** **502** "Payment provider error"; booking unchanged.
-**EF-3 Keys not configured:** unhandled configuration error → 500 ProblemDetails.
+**EF-3 Keys not configured:** **503** "Payments not configured"; Razorpay is not called. (An existing link is still returned, since that needs no keys.)
 
 ### UC-21 Pay for a booking
 
@@ -495,8 +496,8 @@ Open `/scalar` to read every endpoint, its schema and examples, and to send requ
 
 | ID | Rule | Enforced by |
 |---|---|---|
-| BR-01 | A customer is identified by email; intake lower-cases and trims emails | `LeadsController.Intake` |
-| BR-02 | Customer emails are unique | Unique index `IX_Customers_Email` + 409 checks |
+| BR-01 | A customer is identified by email; every write stores it trimmed and lower-case, and every lookup compares `lower(Email)` | `EmailAddresses.Normalize`, Customers and Leads controllers |
+| BR-02 | Customer emails are unique, ignoring letter case | Unique indexes `IX_Customers_Email` and `IX_Customers_Email_Lower` (on `lower("Email")`) + 409 checks |
 | BR-03 | Form submissions with a message under 10 characters or a name under 2 characters are not saved | n8n *Looks valid?*, `LeadIntakeRequestValidator` |
 | BR-04 | Customer and lead from intake are saved together or not at all | DB transaction |
 | BR-05 | Lists are paged; page size 1–100, default 20 | `QueryableExtensions` |
@@ -516,6 +517,7 @@ Open `/scalar` to read every endpoint, its schema and examples, and to send requ
 | BR-19 | CRM rows are matched on Lead ID (no duplicates) | n8n append-or-update |
 | BR-20 | The owner owns the sheet's Status column; automation never overwrites it | CRM Sync design |
 | BR-21 | The daily report is sent even when all numbers are zero | Daily Report workflow |
+| BR-22 | Only a verified Razorpay payment makes a booking Paid; a Paid booking keeps its amount and can only stay Paid or be Refunded | `BookingRules.CheckManualUpdate`, webhook |
 
 ---
 
@@ -561,21 +563,21 @@ Full schema: [LLD §5](03-low-level-design.md#5-database-design).
 | Use case | Code | Unit tests | System tests |
 |---|---|---|---|
 | UC-01 | `automations/lead-intake.json` | — | ST-01…ST-06 |
-| UC-02 | `LeadsController.Intake` | UT-VAL-06, UT-VAL-07 | ST-07, ST-08 |
-| UC-03…UC-08 | `LeadsController` | UT-SEC-08, UT-PAGE-01…03 | ST-09…ST-13 |
-| UC-09 | `LeadsController.Triage`, `LeadTriageService`, `PiiMasker` | UT-AI-01…07, UT-PII-01…07, UT-SEC-12 | ST-20…ST-24 |
+| UC-02 | `LeadsController.Intake` | UT-VAL-06, 07, 08, IT-CU-01, 02 | ST-07, ST-08 |
+| UC-03…UC-08 | `LeadsController` | UT-SEC-08, UT-PAGE-01…03, IT-CU-08 | ST-09…ST-13 |
+| UC-09 | `LeadsController.Triage`, `LeadTriageService`, `PiiMasker` | UT-AI-01…10, UT-PII-01…09, UT-SEC-12, IT-RT-03 | ST-20…ST-24 |
 | UC-10, UC-11 | `AiController` | UT-SEC-13, UT-SEC-14 | ST-25, ST-26 |
-| UC-12…UC-15 | `CustomersController` | UT-VAL-01…03 | ST-14…ST-17 |
-| UC-16…UC-19 | `BookingsController` | UT-VAL-04, UT-VAL-05 | ST-18, ST-19 |
-| UC-20…UC-22 | `BookingsController.CreatePaymentLink`, `WebhooksController`, `RazorpaySignature` | UT-SIG-01…07, UT-SEC-09…11 | ST-27…ST-33 |
-| UC-23 | `ReportsController.Daily`, `IndiaTime` | UT-TIME-01, 02, UT-SEC-04, 05 | ST-34…ST-37 |
-| UC-24 | `ReportsController.TopCustomers` | UT-SEC-06, 07 | ST-38 |
+| UC-12…UC-15 | `CustomersController`, `EmailAddresses` | UT-VAL-01…03, 08, 09, UT-EM-01…03, IT-CU-03…08 | ST-14…ST-17 |
+| UC-16…UC-19 | `BookingsController`, `BookingRules` | UT-VAL-04, 05, 10, UT-BR-01…12, IT-BK-01…03 | ST-18, ST-19 |
+| UC-20…UC-22 | `BookingsController.CreatePaymentLink`, `WebhooksController`, `RazorpaySignature` | UT-SIG-01…08, UT-RZ-01…04, UT-SEC-09…11, IT-BK-04, 05, IT-WH-01…05 | ST-27…ST-33 |
+| UC-23 | `ReportsController.Daily`, `IndiaTime` | UT-TIME-01, 02, UT-SEC-04, 05, IT-RT-01 | ST-34…ST-37 |
+| UC-24 | `ReportsController.TopCustomers` | UT-SEC-06, 07, IT-RT-02 | ST-38 |
 | UC-25, UC-26 | `automations/crm-sync.json` | — | ST-39…ST-41 |
 | UC-27 | `automations/daily-report.json` | — | ST-42…ST-44 |
 | UC-28 | `automations/error-handler.json` | — | ST-45 |
-| UC-29 | `ApiKeyFilter` | UT-SEC-01…14 | ST-46…ST-48 |
+| UC-29 | `ApiKeyFilter` | UT-SEC-01…15 | ST-46…ST-48 |
 | UC-30, UC-31 | `Program.cs` | — | ST-49, ST-50 |
-| UC-32 | `DbSeeder`, `sql/demo` | — | ST-37, ST-51 |
+| UC-32 | `DbSeeder`, `sql/demo` | IT-RT-04 | ST-37, ST-51 |
 | NFR-06 | `sql/performance`, index migration | — | ST-52 |
 | NFR-05 | Logging, `AiCall` | UT-AI-06 | ST-53 |
 | NFR-13, NFR-14 | `ci.yml`, `Dockerfile` | — | ST-54 |

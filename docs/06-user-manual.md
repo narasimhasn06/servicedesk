@@ -2,7 +2,7 @@
 
 | Item | Value |
 |---|---|
-| Version | 1.0 — 15 December 2026 |
+| Version | 1.1 — 15 December 2026 |
 | For | **Part A** — the business owner and staff (daily use). **Part B** — the administrator / developer (set-up and operations) |
 | System | ServiceDesk for Bright Path Coaching (demo) |
 
@@ -109,8 +109,9 @@ For tasks the automations don't do for you (bookings, payment links, looking thi
 | 400 | Something you typed is invalid — the response lists each field and the problem |
 | 401 | Missing or wrong API key |
 | 404 | That id does not exist |
-| 409 | Not allowed in the current state (duplicate email, already paid, customer has records…) |
+| 409 | Not allowed in the current state (duplicate email, already paid, customer has records, booking can't be marked Paid by hand…) — the response says why |
 | 502 | The payment provider did not answer — try again shortly |
+| 503 | Payments are not set up on the server — tell your administrator |
 | 500 | Unexpected error — send the `traceId` from the response to your administrator |
 
 Prefer Postman? Import `https://servicedesk.narasimhasn.com/openapi/v1.json` and add the `X-Api-Key` header.
@@ -128,7 +129,7 @@ Prefer Postman? Import `https://servicedesk.narasimhasn.com/openapi/v1.json` and
 ```json
 { "name": "Priya Sharma", "email": "priya.sharma@example.com", "phone": "+91 90000 10001" }
 ```
-Email must be unique (409 if it already exists). Phone may contain digits, spaces, `-` and a leading `+`.
+Email must be unique, ignoring capital letters (`Priya@Example.com` and `priya@example.com` are the same person — 409 if it already exists). Emails are saved in lower case, up to 300 characters. Phone may contain digits, spaces, `-` and a leading `+`.
 
 ### Record a lead that came by phone or WhatsApp
 Easiest: `POST /api/leads/intake` — it finds the customer by email or creates them:
@@ -159,9 +160,9 @@ The start time must be in the future; the amount must be between ₹1 and ₹10,
 Calling it twice returns the same link. A Paid booking cannot get a new link (409).
 
 ### Change or cancel a booking
-- Change time/amount: `PUT /api/bookings/{id}` with `startsAt`, `amount`, `paymentStatus`.
+- Change time/amount: `PUT /api/bookings/{id}` with `startsAt`, `amount`, `paymentStatus`. A paid booking can be rescheduled, but its amount can't change.
 - Cancel: `DELETE /api/bookings/{id}`.
-- Do **not** set *Paid* by hand for online payments — the payment webhook does it with the payment id.
+- You can't set *Paid* by hand (409): a booking becomes Paid only when Razorpay confirms the payment. To refund, set a Paid booking to *Refunded* (refund the money in Razorpay itself).
 
 ### See your best customers
 `GET /api/reports/top-customers?days=30&limit=10` — paid revenue per customer over the last 30 full days.
@@ -280,6 +281,11 @@ Non-secret AI settings (endpoint, model `gemini-3.1-flash-lite`, the four servic
 - Push to `main` → GitHub Actions builds and tests; Render rebuilds the Docker image (`api/Dockerfile`) and deploys.
 - Schema change: add a migration locally (`dotnet ef migrations add <Name> --project api/src/ServiceDesk.Api`), then apply it
   to Neon as a separate, deliberate step (take a Neon backup branch first).
+- **Pending migration (Dec 2026): `20261215063000_NormalizeCustomerEmails`.** Apply it to Neon with
+  `dotnet ef database update --project api/src/ServiceDesk.Api --connection "<Neon connection string>"`. It lower-cases stored
+  emails and adds a case-insensitive unique index. The API works before and after it. If it stops with a unique-index error,
+  two customers differ only by the case of their email: merge them (move their leads and bookings to one, delete the other), then run it again.
+- Tests: `dotnet test api/ServiceDesk.slnx` needs Docker Desktop running (22 tests start a temporary PostgreSQL).
 - Reset demo data: run `sql/demo/reset-demo-data.sql` in the Neon SQL editor (deletes all customers, leads and bookings).
 - Performance scripts in `sql/performance/` are for a **local** database only.
 
@@ -293,6 +299,7 @@ Non-secret AI settings (endpoint, model `gemini-3.1-flash-lite`, the four servic
 | First call takes ~1 minute | Free plan cold start | Expected; automations wait and retry |
 | Triage always NeedsHumanReview | `Ai:ApiKey`, provider quota, `GET /api/ai/usage` outcomes | Fix key/quota; consider a longer timeout |
 | Payment link 502 | Razorpay keys, Razorpay status | Fix keys; retry |
+| Payment link 503 "Payments not configured" | `Razorpay:KeyId` / `Razorpay:KeySecret` on Render | Set them and redeploy |
 | Webhook 400 Invalid signature | Webhook secret in Razorpay vs `Razorpay:WebhookSecret` | Make them identical |
 | Webhook 500 "Webhook not configured" | `Razorpay:WebhookSecret` | Set it |
 | Daily report didn't arrive | n8n running at 08:00? Executions list | Start n8n; run Daily Report manually |

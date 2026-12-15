@@ -71,8 +71,9 @@ Run them against a **local** database only:
 
 On Windows: `Get-Content sql\performance\02-dashboard-slow.sql -Raw | docker exec -i servicedesk-db psql -U servicedesk -d servicedesk`
 
-## Noticed, not yet changed
+## Also fixed: the email lookup
 
-Lead intake finds customers with `Email.ToLower() == email`. Wrapping the column in a function
-stops the unique email index from being used (the same problem as fix 1). Emails are already stored
-in lower case by intake, so the next step is to lower-case them on every write and compare directly.
+Lead intake finds customers with `lower("Email") = @email`. Wrapping the column in a function stopped the unique
+email index from being used (the same problem as fix 1). Migration `20261215063000_NormalizeCustomerEmails` adds a
+unique index on `lower("Email")`, which serves exactly that expression and also makes emails unique regardless of
+letter case. Every write now stores emails trimmed and lower-case.

@@ -96,10 +96,11 @@ public class LeadsController(AppDbContext db, ILogger<LeadsController> logger, L
     [HttpPost("intake")]
     public async Task<ActionResult<LeadIntakeResponse>> Intake(LeadIntakeRequest request)
     {
-        var email = request.Email.Trim().ToLowerInvariant();
+        var email = EmailAddresses.Normalize(request.Email);
 
         await using var transaction = await db.Database.BeginTransactionAsync();
 
+        // lower(Email) is served by IX_Customers_Email_Lower, and also finds rows saved before emails were normalised
         var customer = await db.Customers.FirstOrDefaultAsync(c => c.Email.ToLower() == email);
         var isNewCustomer = customer is null;
 

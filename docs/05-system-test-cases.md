@@ -2,7 +2,7 @@
 
 | Item | Value |
 |---|---|
-| Version | 1.0 — 15 December 2026 |
+| Version | 1.1 — 15 December 2026 (review fixes) |
 | Author | Narasimha Murthy SN |
 | Scope | End-to-end behaviour of the deployed system: API + database + n8n + Google Sheets + email + Telegram + Gemini + Razorpay (test mode) |
 | Test basis | [Requirements (use cases)](01-requirements-use-cases.md), [HLD](02-high-level-design.md), [LLD](03-low-level-design.md) |
@@ -25,7 +25,8 @@ Entry criteria: CI green; API `/health` returns Healthy; four workflows publishe
 Exit criteria: all High-priority cases pass; no open defect of severity High.
 
 **Result column**: ✅ *Passed* = executed and recorded in the project's own evidence (named in brackets);
-⬜ *To execute* = defined, not yet recorded. Evidence sources: `automations/README.md` "Tested scenarios" [n8n #],
+⬜ *To execute* = defined, not yet recorded on the live system. "(automated: IT-…)" means the same behaviour is also checked
+on every push by an integration test against a real PostgreSQL ([unit test document §2.11](04-unit-test-cases.md)). Evidence sources: `automations/README.md` "Tested scenarios" [n8n #],
 `docs/case-studies/03-payment-webhook.md` [Pay], `ai/README.md` and `ai/eval/` [AI], `sql/README.md` [SQL].
 
 Conventions in steps: "Call" = send the HTTP request with header `X-Api-Key: <key>` unless the case says otherwise.
@@ -59,7 +60,7 @@ Conventions in steps: "Call" = send the HTTP request with header `X-Api-Key: <ke
 
 | ID | Title | Priority | Steps | Expected result | Result |
 |---|---|---|---|---|---|
-| ST-14 | Create customer and duplicate email | High | `POST /api/customers {name:"Arjun Test", email:"arjun.test@example.com", phone:"+91 90000 11111"}` twice | 201 with `Location`; second call 409 "Duplicate email" | ⬜ |
+| ST-14 | Create customer and duplicate email (any case) | High | `POST /api/customers {name:"Arjun Test", email:"Arjun.Test@Example.com", phone:"+91 90000 11111"}`, then the same with `arjun.test@example.com` | 201 with `Location`, email stored as `arjun.test@example.com`; second call 409 "Duplicate email" | ⬜ (automated: IT-CU-03) |
 | ST-15 | List and view customers | Medium | `GET /api/customers?pageSize=5`; `GET /api/customers/{id}`; `GET /api/customers/99999` | Sorted by name, paged; 200 customer; 404 | ⬜ |
 | ST-16 | Update customer | Medium | `PUT /api/customers/{id}` with new name; then with another customer's email | 204 and change visible; 409 | ⬜ |
 | ST-17 | Delete protection | High | `DELETE` a customer that has a lead; then a fresh customer with no records | 409 "Customer has associated records"; 204 | ⬜ |
@@ -68,8 +69,8 @@ Conventions in steps: "Call" = send the HTTP request with header `X-Api-Key: <ke
 
 | ID | Title | Priority | Steps | Expected result | Result |
 |---|---|---|---|---|---|
-| ST-18 | Create booking rules | High | `POST /api/bookings` with (a) start yesterday, (b) amount 0, (c) customerId 99999 + valid data, (d) valid customer, start tomorrow 10:00 IST, amount 2500 | (a) 400 StartsAt; (b) 400 Amount; (c) 409 "Customer not found"; (d) 201, `paymentStatus: Pending`, `startsAt` in UTC (04:30Z) | ⬜ |
-| ST-19 | Update, list and delete booking | Medium | `PUT /api/bookings/{id} {startsAt, amount: 3000, paymentStatus:"Pending"}`; `GET /api/bookings?customerId=..`; `DELETE` | 204 and new amount visible; list filtered by customer and ordered by start time; 204 then 404 | ⬜ |
+| ST-18 | Create booking rules | High | `POST /api/bookings` with (a) start yesterday, (b) amount 0, (c) customerId 99999 + valid data, (d) valid customer, start tomorrow 10:00 IST, amount 2500 | (a) 400 StartsAt; (b) 400 Amount; (c) **404** "Customer not found"; (d) 201, `paymentStatus: Pending`, `startsAt` in UTC (04:30Z) | ⬜ (c automated: IT-BK-01) |
+| ST-19 | Update, list and delete booking; payment status rules | High | 1. `PUT /api/bookings/{id} {startsAt, amount: 3000, paymentStatus:"Pending"}` 2. Same with `paymentStatus:"Paid"` 3. On a Paid booking: change amount; then `paymentStatus:"Refunded"` with the same amount 4. `GET /api/bookings?customerId=..` 5. `DELETE` | 1. 204, new amount visible 2. 409 (Paid only via Razorpay) 3. 409; then 204 Refunded 4. Filtered by customer, ordered by start 5. 204, then 404 | ⬜ (2, 3 automated: IT-BK-02, 03) |
 
 ## 6. AI triage (UC-09 … UC-11)
 
@@ -93,7 +94,7 @@ Conventions in steps: "Call" = send the HTTP request with header `X-Api-Key: <ke
 | ST-30 | Retried event processed once | High | Booking with link | Run `tools/send-razorpay-test-webhook.ps1 -PaymentLinkId plink_X -AmountPaise 150000 -Secret <s> -EventId evt_test_1` twice | Both 200; booking Paid once; log "already processed; ignoring the repeat" | ✅ [Pay] |
 | ST-31 | Forged webhook rejected | High | — | Same script with `-Tamper`; also no signature; also wrong secret | 400 "Invalid signature"; nothing stored; warning log | ✅ [Pay] |
 | ST-32 | Amount mismatch not applied | High | Pending booking ₹1,500 with link | Signed webhook with `-AmountPaise 100` (new event id) | 200; booking stays Pending; event stored; log "amount mismatch" | ✅ [Pay] |
-| ST-33 | Paid booking cannot get a link | Medium | Paid booking | `POST /api/bookings/{id}/payment-link` | 409 "Already paid" | ⬜ |
+| ST-33 | Paid booking cannot get a link; payments not configured | Medium | 1. Paid booking → `POST /api/bookings/{id}/payment-link` 2. Remove Razorpay keys (local), Pending booking with no link → same call | 1. 409 "Already paid" 2. 503 "Payments not configured"; nothing sent to Razorpay | ⬜ (2 automated: IT-BK-04) |
 
 ## 8. Reports (UC-23, UC-24)
 

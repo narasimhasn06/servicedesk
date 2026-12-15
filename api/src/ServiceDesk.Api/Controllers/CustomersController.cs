@@ -26,10 +26,11 @@ public class CustomersController(AppDbContext db) : ControllerBase
     [HttpPost]
     public async Task<ActionResult<Customer>> Create(CreateCustomerRequest request)
     {
-        if (await db.Customers.AnyAsync(c => c.Email == request.Email))
-            return Problem(statusCode: StatusCodes.Status409Conflict, title: "Duplicate email", detail: $"A customer with email {request.Email} already exists.");
+        var email = EmailAddresses.Normalize(request.Email);
+        if (await db.Customers.AnyAsync(c => c.Email.ToLower() == email))     // case-insensitive, uses the lower(Email) index
+            return Problem(statusCode: StatusCodes.Status409Conflict, title: "Duplicate email", detail: $"A customer with email {email} already exists.");
 
-        var customer = new Customer { Name = request.Name, Email = request.Email, Phone = request.Phone };
+        var customer = new Customer { Name = request.Name.Trim(), Email = email, Phone = Clean(request.Phone) };
         db.Customers.Add(customer);
         await db.SaveChangesAsync();                 // the database assigns the Id
         return CreatedAtAction(nameof(GetById), new { id = customer.Id }, customer);
@@ -41,12 +42,13 @@ public class CustomersController(AppDbContext db) : ControllerBase
         var customer = await db.Customers.FindAsync(id);
         if (customer is null) return NotFound();
 
-        if (await db.Customers.AnyAsync(c => c.Email == request.Email && c.Id != id))
-           return Problem(statusCode: StatusCodes.Status409Conflict, title: "Duplicate email", detail: $"A customer with email {request.Email} already exists.");
+        var email = EmailAddresses.Normalize(request.Email);
+        if (await db.Customers.AnyAsync(c => c.Email.ToLower() == email && c.Id != id))
+           return Problem(statusCode: StatusCodes.Status409Conflict, title: "Duplicate email", detail: $"A customer with email {email} already exists.");
 
-        customer.Name = request.Name;
-        customer.Email = request.Email;
-        customer.Phone = request.Phone;
+        customer.Name = request.Name.Trim();
+        customer.Email = email;
+        customer.Phone = Clean(request.Phone);
         await db.SaveChangesAsync();
         return NoContent();
     }
@@ -66,4 +68,6 @@ public class CustomersController(AppDbContext db) : ControllerBase
         await db.SaveChangesAsync();
         return NoContent();
     }
+
+    private static string? Clean(string? phone) => string.IsNullOrWhiteSpace(phone) ? null : phone.Trim();
 }

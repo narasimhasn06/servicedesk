@@ -25,6 +25,9 @@ public class RazorpayClient(HttpClient http, IOptions<RazorpayOptions> options, 
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull   // omit "contact" when there is no phone
     };
 
+    public bool IsConfigured =>
+        !string.IsNullOrWhiteSpace(options.Value.KeyId) && !string.IsNullOrWhiteSpace(options.Value.KeySecret);
+
     public async Task<RazorpayPaymentLink> CreatePaymentLinkAsync(
         int bookingId, decimal amount, string customerName, string customerEmail, string? customerPhone,
         CancellationToken ct = default)

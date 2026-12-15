@@ -2,7 +2,7 @@
 
 | Item | Value |
 |---|---|
-| Version | 1.0 — 15 December 2026 |
+| Version | 1.1 — 15 December 2026 (review findings fixed) |
 | Author | Narasimha Murthy SN |
 | Scope | Classes, endpoints, contracts, validation, database schema, algorithms, configuration and n8n node design |
 | Parent | [High-Level Design](02-high-level-design.md) |
@@ -22,12 +22,12 @@ servicedesk/
 │  │  ├─ Ai/                                AiOptions, LeadTriage (prompt, service, result types), PiiMasker, AiUsageRecorder
 │  │  ├─ Contracts/                         request/response records (DTOs)
 │  │  ├─ Controllers/                       Customers, Leads, Bookings, Reports, Ai, Webhooks
-│  │  ├─ Data/                              AppDbContext, DbSeeder, Migrations (5)
-│  │  ├─ Infrastructure/                    ApiKeyFilter, SkipApiKey, FluentValidationFilter, GlobalExceptionHandler, IndiaTime, paging
-│  │  ├─ Models/                            Customer, Lead, Booking, WebhookEvent, AiCall (+ enums)
+│  │  ├─ Data/                              AppDbContext, DbSeeder, Migrations (6)
+│  │  ├─ Infrastructure/                    ApiKeyFilter, SkipApiKey, FluentValidationFilter, GlobalExceptionHandler, IndiaTime, EmailAddresses, paging
+│  │  ├─ Models/                            Customer, Lead, Booking, WebhookEvent, AiCall (+ enums), BookingRules
 │  │  ├─ Payments/                          RazorpayClient (+ options), RazorpaySignature
 │  │  └─ Validation/                        FluentValidation validators
-│  └─ tests/ServiceDesk.Api.Tests/          xUnit: security, validators, triage, masking, signature, time, paging
+│  └─ tests/ServiceDesk.Api.Tests/          xUnit: 76 unit tests + Integration/ (22 tests on PostgreSQL via Testcontainers)
 ├─ automations/                             n8n workflow exports (4) + screenshots
 ├─ ai/                                      data-access spec, evaluation set and results
 ├─ sql/                                     demo reset script, performance scripts and plans
@@ -203,7 +203,17 @@ classDiagram
     +double TimeoutSeconds = 15
   }
   class RazorpayClient {
+    +bool IsConfigured
     +CreatePaymentLinkAsync(bookingId, amount, name, email, phone, ct) RazorpayPaymentLink
+  }
+  class BookingRules {
+    <<static>>
+    +CheckManualUpdate(current, newAmount, newStatus) string?
+  }
+  class EmailAddresses {
+    <<static>>
+    +int MaxLength = 300
+    +Normalize(email) string
   }
   class RazorpaySignature {
     <<static>>
@@ -245,8 +255,8 @@ Common behaviour:
 |---|---|---|---|---|---|
 | C1 | `GET /api/customers?page&pageSize` | — | 200 `PagedResult<Customer>` | 401 | `AsNoTracking`, order by Name |
 | C2 | `GET /api/customers/{id:int}` | — | 200 `Customer` | 404 | |
-| C3 | `POST /api/customers` | `CreateCustomerRequest(Name, Email, Phone?)` | 201 + Location | 400, 409 Duplicate email | `AnyAsync(Email == request.Email)` → 409; insert |
-| C4 | `PUT /api/customers/{id:int}` | `UpdateCustomerRequest(Id, Name, Email, Phone?)` | 204 | 400, 404, 409 | Duplicate check excludes self; body `Id` ignored |
+| C3 | `POST /api/customers` | `CreateCustomerRequest(Name, Email, Phone?)` | 201 + Location | 400, 409 Duplicate email | `email = EmailAddresses.Normalize`; `AnyAsync(lower(Email) == email)` → 409; insert with trimmed name/phone |
+| C4 | `PUT /api/customers/{id:int}` | `UpdateCustomerRequest(Name, Email, Phone?)` | 204 | 400, 404, 409 | Same normalisation; duplicate check (case-insensitive) excludes self |
 | C5 | `DELETE /api/customers/{id:int}` | — | 204 | 404, 409 has records | Blocks if any Lead or Booking references it |
 
 ### 4.2 Leads — `LeadsController`, route `api/leads`
@@ -268,10 +278,10 @@ Common behaviour:
 |---|---|---|---|---|---|
 | B1 | `GET /api/bookings?customerId&page&pageSize` | — | 200 `PagedResult<Booking>` | | Optional customer filter; order by StartsAt |
 | B2 | `GET /api/bookings/{id:int}` | — | 200 `Booking` | 404 | |
-| B3 | `POST /api/bookings` | `CreateBookingRequest(CustomerId, StartsAt, Amount)` | 201 | 400, **409** customer not found | StartsAt → UTC; status Pending |
-| B4 | `PUT /api/bookings/{id:int}` | `UpdateBookingRequest(StartsAt, Amount, PaymentStatus)` | 204 | 400, 404 | Overwrites all three fields |
+| B3 | `POST /api/bookings` | `CreateBookingRequest(CustomerId, StartsAt, Amount)` | 201 | 400, 404 customer not found | StartsAt → UTC; status Pending |
+| B4 | `PUT /api/bookings/{id:int}` | `UpdateBookingRequest(StartsAt, Amount, PaymentStatus)` | 204 | 400, 404, 409 | `BookingRules.CheckManualUpdate` first (§7.1); then overwrites all three fields |
 | B5 | `DELETE /api/bookings/{id:int}` | — | 204 | 404 | |
-| B6 | `POST /api/bookings/{id:int}/payment-link` | — | 200 `PaymentLinkResponse(BookingId, PaymentLinkId, PaymentLinkUrl)` | 404, 409 Already paid, 502 provider error | See §6.3 |
+| B6 | `POST /api/bookings/{id:int}/payment-link` | — | 200 `PaymentLinkResponse(BookingId, PaymentLinkId, PaymentLinkUrl)` | 404, 409 Already paid, 502 provider error, 503 payments not configured | See §6.4 |
 
 ### 4.4 Reports — `ReportsController`, route `api/reports`
 
@@ -373,6 +383,7 @@ erDiagram
 | Table | Index / constraint | Purpose |
 |---|---|---|
 | Customers | `IX_Customers_Email` unique | No duplicate customers |
+| Customers | `IX_Customers_Email_Lower` unique on `lower("Email")` (raw SQL migration, not in the EF model) | Case-insensitive uniqueness; serves every `lower(Email) = @email` lookup |
 | Leads | `IX_Leads_Status` | `?status=New` |
 | Leads | `IX_Leads_CreatedAt` | Newest-first and daily report ranges |
 | Leads | `IX_Leads_CustomerId`, FK `ON DELETE RESTRICT` | Joins; no orphan leads |
@@ -394,6 +405,7 @@ Enum columns (`Status`, `PaymentStatus`, `AiStatus`) are stored as strings via `
 | `20261127121245_AddRazorpayPayments` | Booking payment columns, unique link index, WebhookEvents |
 | `20261127164420_AddLeadAiTriage` | Lead AI columns |
 | `20261127180728_AddAiCalls` | AiCalls table |
+| `20261215063000_NormalizeCustomerEmails` | SQL only: lower-cases and trims stored emails, adds `IX_Customers_Email_Lower` (no Designer file: the EF model is unchanged) |
 
 Applied automatically only in Development; production uses a deliberate `dotnet ef database update` (or script) step.
 
@@ -457,13 +469,14 @@ Dates (≤ 8 digits), prices and years stay as they are. Returns `MaskResult(Tex
 ### 6.4 Payment link (B6)
 
 1. Load booking → 404 if missing; 409 if `Paid`; return existing link if `PaymentLinkId` set.
-2. Load customer; call `RazorpayClient.CreatePaymentLinkAsync`.
-3. `POST {BaseUrl}payment_links`, Basic auth `KeyId:KeySecret`, body:
+2. `RazorpayClient.IsConfigured` false (no KeyId/KeySecret) → **503** "Payments not configured".
+3. Load customer; call `RazorpayClient.CreatePaymentLinkAsync`.
+4. `POST {BaseUrl}payment_links`, Basic auth `KeyId:KeySecret`, body:
    `amount = round(amount×100)`, `currency INR`, `accept_partial false`, `reference_id bk-{id}-{unixSeconds}`,
    `description`, `customer {name, email, contact = digits and + only, omitted if null}`, `notify {sms:false, email:false}`,
    `reminder_enable false`, `notes {booking_id}`.
-4. Non-2xx → warning log with status and body → `HttpRequestException` → controller returns 502. Timeout (15 s) → `TaskCanceledException` → 502.
-5. Save `PaymentLinkId` (`id`) and `PaymentLinkUrl` (`short_url`).
+5. Non-2xx → warning log with status and body → `HttpRequestException` → controller returns 502. Timeout (15 s) → `TaskCanceledException` → 502.
+6. Save `PaymentLinkId` (`id`) and `PaymentLinkUrl` (`short_url`).
 
 ### 6.5 Webhook processing (W1)
 
@@ -521,7 +534,7 @@ Aggregate-then-join + covering index: 70.1 ms → 14.3 ms, 8,906 → 203 pages o
 | Request | Field | Rule |
 |---|---|---|
 | CreateCustomer / UpdateCustomer | Name | Not empty, ≤ 200 |
-| | Email | Not empty, valid email, ≤ 320 |
+| | Email | Not empty, valid email, ≤ 300 (`EmailAddresses.MaxLength`, the column length); stored trimmed and lower-case |
 | | Phone | If present: `^\+?[0-9 \-]{7,30}$` ("Phone may contain digits, spaces, '-' and a leading '+'.") |
 | CreateLead | CustomerId | > 0 |
 | | Message | Not empty, ≤ 2000 |
@@ -537,6 +550,16 @@ Aggregate-then-join + covering index: 70.1 ms → 14.3 ms, 8,906 → 203 pages o
 | TriagePreview | Message | Not empty, ≤ 2000 |
 
 Unknown enum strings in JSON or query strings fail model binding → 400 before validation.
+
+### 7.1 Booking payment rules (`BookingRules.CheckManualUpdate`)
+
+| Current status | Requested status | Amount | Result |
+|---|---|---|---|
+| Pending / Failed / Refunded | Paid | any | 409 "A booking becomes Paid only when Razorpay confirms the payment." |
+| Paid | Pending / Failed | any | 409 "A paid booking can only stay Paid or be marked Refunded." |
+| Paid | Paid / Refunded | changed | 409 "The amount of a paid booking cannot change." |
+| Paid | Paid / Refunded | same | Allowed (reschedule, refund) |
+| Pending / Failed / Refunded | Pending / Failed / Refunded | any | Allowed |
 
 ## 8. Configuration
 
@@ -625,6 +648,8 @@ as the *Error workflow* of the three others; fires for production runs only.
 | Forged payment notification | HMAC-SHA256 over raw bytes; 400 on mismatch |
 | Replayed / retried webhook | Event id PK; early "already processed" check; unique-violation catch |
 | Under-payment | Amount must equal booking amount in paise |
+| Revenue edited by hand | Paid only via the verified webhook; Paid amounts locked (`BookingRules`) |
+| Duplicate customers by letter case | Normalised writes + unique index on `lower("Email")` |
 | SQL injection | EF Core LINQ; Dapper parameters only |
 | Prompt injection | Fenced enquiry + "data, not instructions" + server-side validation of every field |
 | PII leak to AI / logs | Masking; AI text never logged; counts only |
@@ -632,17 +657,32 @@ as the *Error workflow* of the three others; fires for production runs only.
 | Huge result sets | Page size capped at 100 |
 | Container privilege | Runtime image runs as non-root `$APP_UID` |
 
-## 12. Known issues and improvement backlog (found during this review)
+## 12. Review findings and their fixes
 
-| # | Observation | Impact | Suggested fix |
+All ten findings from the first review (15 December 2026) are fixed in the code and covered by tests.
+
+| # | Finding | Fix | Verified by |
 |---|---|---|---|
-| 1 | `DbSeeder` sets `Status = (LeadStatus)(i % 5)` but the enum has 4 values, so every 5th seeded lead gets status `"4"` | Demo data only; filters by status miss these leads | Use `i % 4` |
-| 2 | Customer email validator allows 320 characters, the column is 300 | 301–320 character emails cause a 500 instead of a 400 | Align to 300 (or widen the column) |
-| 3 | Intake compares `Email.ToLower()` | Unique index not used | Lower-case on every write, compare directly |
-| 4 | `POST /api/customers` and `PUT` check duplicates case-sensitively, intake case-insensitively | `A@x.com` and `a@x.com` could both exist via the CRUD endpoints | Normalise emails on every write |
-| 5 | "Customer not found" is 404 for leads but 409 for bookings | Inconsistent client handling | Use 404 in both |
-| 6 | `UpdateCustomerRequest.Id` is accepted but ignored | Confusing contract | Remove it |
-| 7 | `AiTriageStatus.Failed` is no longer produced (replaced by NeedsHumanReview); `ai/README.md` diagram still shows Failed/502 | Documentation drift | Update the diagram; keep the enum for old rows |
-| 8 | `PUT /api/bookings/{id}` can set `Paid` manually without a payment id | Revenue could be edited by hand | Restrict to Pending/Refunded/Failed or audit it |
-| 9 | Missing Razorpay keys throws `InvalidOperationException` → 500 | Unclear error | Return 503 "Payments not configured" |
-| 10 | No unit tests for intake, webhook application logic or reports against a real database | Regressions possible | Add integration tests with Testcontainers PostgreSQL (see [Unit tests §5](04-unit-test-cases.md#5-proposed-additional-unit-and-integration-tests)) |
+| 1 | `DbSeeder` used `(LeadStatus)(i % 5)`, so every 5th seeded lead got the undefined status `"4"` | `i % 4`: the 20 demo leads cycle through New, Contacted, Qualified, Lost | IT-RT-04 |
+| 2 | Email validator allowed 320 characters, the column holds 300 → 500 instead of 400 | `EmailAddresses.MaxLength = 300` used by every email rule | UT-VAL-08, IT-CU-06 |
+| 3 | Intake's `lower(Email)` lookup could not use the unique index | Migration `NormalizeCustomerEmails` adds unique index `IX_Customers_Email_Lower` on `lower("Email")`, which serves that lookup; old rows are still found | IT-CU-02, IT-CU-05 |
+| 4 | Customer create/update checked duplicates case-sensitively | Every write stores `EmailAddresses.Normalize(email)` (trimmed, lower-case); duplicate checks compare `lower(Email)`; the new index makes case-variants impossible in the database too | UT-EM-01…03, IT-CU-03…05 |
+| 5 | "Customer not found" was 404 for leads but 409 for bookings | Bookings now return 404 too | IT-BK-01 |
+| 6 | `UpdateCustomerRequest.Id` accepted but ignored | Removed (clients that still send it are unaffected: unknown JSON fields are ignored) | Build |
+| 7 | `ai/README.md` still showed Failed / 502 | Diagram and text now show retry → NeedsHumanReview (200); `AiTriageStatus.Failed` kept for old rows | Review |
+| 8 | `PUT /api/bookings/{id}` could set Paid by hand | `BookingRules.CheckManualUpdate`: Paid only via the verified webhook; a Paid booking can only stay Paid or become Refunded and keeps its amount; otherwise 409 | UT-BR-01…12, IT-BK-02, 03 |
+| 9 | Missing Razorpay keys → `InvalidOperationException` → 500 | `RazorpayClient.IsConfigured`; the endpoint returns **503 "Payments not configured"** (an existing link is still returned) | UT-RZ-04, IT-BK-04, 05 |
+| 10 | No tests against a real database | 22 integration tests on a throwaway PostgreSQL 17 (Testcontainers) for intake, customers, bookings, webhook, reports, triage and the seeder; CI now also runs on every branch | IT-* in [Unit tests §2.11](04-unit-test-cases.md) |
+
+**Deployment note for the live database:** migration `20261215063000_NormalizeCustomerEmails` must be applied to Neon
+as the usual deliberate step (take a backup branch first). The code works before and after it is applied. If two
+existing customers differ only by the letter case of their email, the migration stops without changing anything;
+merge those two customers first.
+
+### Remaining improvement ideas
+
+| Idea | Why |
+|---|---|
+| Catch the unique-violation on a simultaneous duplicate customer insert and return 409 | Two requests in the same millisecond currently give one 500 |
+| A separate "record cash payment" endpoint with a reason and who recorded it | Cash payments can't use the Paid status by design now |
+| Staff logins (JWT) and per-user audit | The shared API key has no individual accountability |

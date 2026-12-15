@@ -8,10 +8,11 @@ namespace ServiceDesk.Api.Tests;
 
 // Stands in for Gemini: answers with the given replies in order (the last one repeats),
 // optionally after a delay, and remembers what it was sent.
-internal sealed class FakeChatClient(params string[] replies) : IChatClient
+public sealed class FakeChatClient(params string[] replies) : IChatClient
 {
     private int _calls;
     public TimeSpan Delay { get; init; } = TimeSpan.Zero;
+    public Exception? Throws { get; init; }                // simulate a provider failure
     public List<ChatMessage> LastMessages { get; private set; } = [];
 
     public async Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages,
@@ -19,6 +20,7 @@ internal sealed class FakeChatClient(params string[] replies) : IChatClient
     {
         LastMessages = messages.ToList();
         if (Delay > TimeSpan.Zero) await Task.Delay(Delay, cancellationToken);
+        if (Throws is not null) throw Throws;
         var reply = replies[Math.Min(_calls++, replies.Length - 1)];
         return new ChatResponse(new ChatMessage(ChatRole.Assistant, reply));
     }
@@ -116,6 +118,36 @@ public class LeadTriageTests
         Assert.DoesNotContain("98765", sent);
         Assert.DoesNotContain("priya@example.com", sent);
         Assert.Equal((1, 1), (outcome.EmailsMasked, outcome.PhonesMasked));
+    }
+
+    [Fact]
+    public async Task Provider_errors_are_retried_then_need_human_review()
+    {
+        var (triage, usage) = Create(new FakeChatClient(Valid) { Throws = new HttpRequestException("503 from provider") });
+        var outcome = await triage.TriageAsync("Book me in");
+
+        Assert.Equal(AiTriageStatus.NeedsHumanReview, outcome.Status);
+        Assert.Equal("The AI provider returned an error.", outcome.Error);
+        Assert.Equal(new[] { "provider-error", "provider-error" }, usage.Calls.Select(c => c.Outcome));
+    }
+
+    [Fact]
+    public async Task Caller_cancellation_is_not_treated_as_a_timeout()
+    {
+        var (triage, usage) = Create(new FakeChatClient(Valid) { Delay = TimeSpan.FromSeconds(10) });
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => triage.TriageAsync("Hello", ct: cts.Token));
+        Assert.Empty(usage.Calls);
+    }
+
+    [Fact]
+    public void Missing_summary_and_reply_become_empty_strings()
+    {
+        var result = LeadTriageService.Normalize(new TriageResult("Warm", " group WORKSHOP ", null!, null!), Services);
+
+        Assert.NotNull(result);
+        Assert.Equal(("warm", "Group workshop", "", ""), (result!.Priority, result.Service, result.Summary, result.DraftReply));
     }
 
     [Fact]

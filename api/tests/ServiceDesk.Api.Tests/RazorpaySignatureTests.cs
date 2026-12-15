@@ -16,6 +16,10 @@ public class RazorpaySignatureTests
         Assert.True(RazorpaySignature.IsValid(Body, ValidSignature, Secret));
 
     [Fact]
+    public void Upper_case_hex_and_surrounding_spaces_are_accepted() =>
+        Assert.True(RazorpaySignature.IsValid(Body, $"  {ValidSignature.ToUpperInvariant()} ", Secret));
+
+    [Fact]
     public void Changed_body_is_rejected()
     {
         var tampered = Encoding.UTF8.GetBytes("{\"event\":\"payment_link.paid\" }");   // one extra space

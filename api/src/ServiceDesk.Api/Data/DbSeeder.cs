@@ -43,7 +43,7 @@ public static class DbSeeder
             CustomerId = c.Id,
             Message = messages[i % messages.Length],
             Source = sources[i % sources.Length],
-            Status = (LeadStatus)(i % 5),
+            Status = (LeadStatus)(i % 4),   // New, Contacted, Qualified, Lost
             CreatedAt = DateTime.UtcNow.AddDays(-(i % 30))
         }));
 
