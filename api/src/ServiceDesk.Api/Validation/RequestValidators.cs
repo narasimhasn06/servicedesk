@@ -67,6 +67,21 @@ public class UpdateBookingRequestValidator : AbstractValidator<UpdateBookingRequ
     }
 }
 
+public class RecordCashPaymentRequestValidator : AbstractValidator<RecordCashPaymentRequest>
+{
+    public RecordCashPaymentRequestValidator()
+    {
+        RuleFor(x => x.Amount).GreaterThan(0).LessThanOrEqualTo(1_000_000);
+        RuleFor(x => x.RecordedBy).NotEmpty().MaximumLength(100);
+        RuleFor(x => x.Note).NotEmpty().MinimumLength(3).MaximumLength(500)
+            .WithMessage("Say how and where the money was received (3–500 characters).");
+        RuleFor(x => x.ReceivedAt)
+            .Must(d => d!.Value.ToUniversalTime() <= DateTime.UtcNow.AddMinutes(5))
+            .When(x => x.ReceivedAt is not null)
+            .WithMessage("ReceivedAt cannot be in the future.");
+    }
+}
+
 public class LeadIntakeRequestValidator : AbstractValidator<LeadIntakeRequest>
 {
     public LeadIntakeRequestValidator()

@@ -10,7 +10,7 @@ namespace ServiceDesk.Api.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-public class BookingsController(AppDbContext db, RazorpayClient razorpay) : ControllerBase
+public class BookingsController(AppDbContext db, RazorpayClient razorpay, ILogger<BookingsController> logger) : ControllerBase
 {
     // GET /api/bookings?customerId=2
     [HttpGet]
@@ -72,6 +72,37 @@ public class BookingsController(AppDbContext db, RazorpayClient razorpay) : Cont
         db.Bookings.Remove(booking);
         await db.SaveChangesAsync();
         return NoContent();
+    }
+
+    // POST /api/bookings/5/cash-payment — money received outside Razorpay (cash, bank transfer at the desk).
+    // The only manual way to make a booking Paid: the amount must match, and who recorded it and why are stored.
+    [HttpPost("{id:int}/cash-payment")]
+    public async Task<ActionResult<Booking>> RecordCashPayment(int id, RecordCashPaymentRequest request, CancellationToken ct)
+    {
+        var booking = await db.Bookings.FirstOrDefaultAsync(b => b.Id == id, ct);
+        if (booking is null) return NotFound();
+
+        if (booking.PaymentStatus == PaymentStatus.Paid)
+            return Problem(statusCode: StatusCodes.Status409Conflict, title: "Already paid",
+                detail: $"Booking {id} is already paid ({booking.PaymentMethod}).");
+        if (booking.PaymentStatus == PaymentStatus.Refunded)
+            return Problem(statusCode: StatusCodes.Status409Conflict, title: "Booking was refunded",
+                detail: "A refunded booking can't be paid again. Create a new booking.");
+        if (request.Amount != booking.Amount)
+            return Problem(statusCode: StatusCodes.Status409Conflict, title: "Amount mismatch",
+                detail: $"Booking {id} is for {booking.Amount:0.00}; the cash payment must be the same amount.");
+
+        booking.PaymentStatus = PaymentStatus.Paid;
+        booking.PaymentMethod = PaymentMethod.Cash;
+        booking.PaymentId = null;
+        booking.PaidAt = request.ReceivedAt?.ToUniversalTime() ?? DateTime.UtcNow;
+        booking.PaymentRecordedBy = request.RecordedBy.Trim();
+        booking.PaymentNote = request.Note.Trim();
+        await db.SaveChangesAsync(ct);
+
+        logger.LogInformation("Cash payment recorded for booking {BookingId}; open payment link: {HasLink}",
+            booking.Id, booking.PaymentLinkId is not null);
+        return Ok(booking);
     }
 
     // POST /api/bookings/5/payment-link — creates the Razorpay Payment Link (or returns the existing one)

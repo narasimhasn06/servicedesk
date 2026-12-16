@@ -9,6 +9,12 @@ public enum PaymentStatus
     Refunded,
     Failed
 }
+public enum PaymentMethod
+{
+    Razorpay,   // set by the verified webhook
+    Cash        // recorded by staff with POST /api/bookings/{id}/cash-payment
+}
+
 public class Booking
 {
     public int Id { get; set; }
@@ -22,4 +28,8 @@ public class Booking
     public string? PaymentLinkUrl { get; set; }    // https://rzp.io/... sent to the customer
     public string? PaymentId { get; set; }         // pay_... from the webhook
     public DateTime? PaidAt { get; set; }
+    // How it was paid, and for cash: who recorded it and why (null while unpaid)
+    public PaymentMethod? PaymentMethod { get; set; }
+    public string? PaymentRecordedBy { get; set; }
+    public string? PaymentNote { get; set; }
 }

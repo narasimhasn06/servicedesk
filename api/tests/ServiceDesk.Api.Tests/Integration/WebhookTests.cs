@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -56,6 +57,7 @@ public class WebhookTests(PostgresApiFactory factory) : DatabaseTest(factory)
         var saved = await Booking(booking.Id);
         Assert.Equal(PaymentStatus.Paid, saved.PaymentStatus);
         Assert.Equal("pay_it_1", saved.PaymentId);
+        Assert.Equal(PaymentMethod.Razorpay, saved.PaymentMethod);
         Assert.NotNull(saved.PaidAt);
         Assert.Equal(1, await EventRows(eventId));
     }
@@ -75,6 +77,24 @@ public class WebhookTests(PostgresApiFactory factory) : DatabaseTest(factory)
         Assert.All(parallel.Append(retry), r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
         Assert.Equal(1, await EventRows(eventId));
         Assert.Equal(PaymentStatus.Paid, (await Booking(booking.Id)).PaymentStatus);
+    }
+
+    [Fact]
+    public async Task A_link_paid_after_a_cash_payment_changes_nothing()
+    {
+        var customer = await AddCustomerAsync();
+        var linkId = NewLinkId();
+        var booking = await AddBookingAsync(customer.Id, 1500m, paymentLinkId: linkId);
+        var cash = await Client().PostAsJsonAsync($"/api/bookings/{booking.Id}/cash-payment",
+            new { amount = 1500, recordedBy = "Owner", note = "Paid cash before using the link" });
+        var eventId = NewEventId();
+
+        var response = await SendAsync(PaidEvent(linkId, 150000), eventId);
+
+        Assert.Equal((HttpStatusCode.OK, HttpStatusCode.OK), (cash.StatusCode, response.StatusCode));
+        var saved = await Booking(booking.Id);
+        Assert.Equal((PaymentMethod.Cash, (string?)null), (saved.PaymentMethod!.Value, saved.PaymentId));
+        Assert.Equal(1, await EventRows(eventId));   // recorded, so a retry is ignored too
     }
 
     [Fact]

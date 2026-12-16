@@ -52,6 +52,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entity.Property(b => b.PaymentLinkUrl).HasMaxLength(200);
             entity.Property(b => b.PaymentId).HasMaxLength(50);
             entity.HasIndex(b => b.PaymentLinkId).IsUnique();     // the webhook finds the booking by link id
+            entity.Property(b => b.PaymentMethod).HasConversion<string>().HasMaxLength(20);   // "Razorpay" / "Cash"
+            entity.Property(b => b.PaymentRecordedBy).HasMaxLength(100);
+            entity.Property(b => b.PaymentNote).HasMaxLength(500);
         });
 
         modelBuilder.Entity<WebhookEvent>(entity =>

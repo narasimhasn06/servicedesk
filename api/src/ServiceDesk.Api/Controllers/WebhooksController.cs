@@ -89,11 +89,12 @@ public class WebhooksController(
         if (booking is null)
             return $"no booking for payment link {linkId}";
         if (booking.PaymentStatus == PaymentStatus.Paid)
-            return $"booking {booking.Id} was already paid";                       // second safety net
+            return $"booking {booking.Id} was already paid ({booking.PaymentMethod})";   // second safety net; also covers cash
         if (amountPaid != (long)Math.Round(booking.Amount * 100m))
             return $"amount mismatch for booking {booking.Id}: paid {amountPaid} paise, expected {booking.Amount * 100m:0}";
 
         booking.PaymentStatus = PaymentStatus.Paid;
+        booking.PaymentMethod = PaymentMethod.Razorpay;
         booking.PaymentId = paymentId;
         booking.PaidAt = DateTime.UtcNow;
         return $"booking {booking.Id} marked Paid";

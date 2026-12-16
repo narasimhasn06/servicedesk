@@ -10,6 +10,7 @@ public class ValidatorTests
     private readonly LeadIntakeRequestValidator _intake = new();
     private readonly UpdateBookingRequestValidator _updateBooking = new();
     private readonly UpdateCustomerRequestValidator _updateCustomer = new();
+    private readonly RecordCashPaymentRequestValidator _cash = new();
 
     [Fact]
     public void Valid_customer_passes()
@@ -79,6 +80,26 @@ public class ValidatorTests
         var result = _updateBooking.Validate(new UpdateBookingRequest(DateTime.UtcNow, 1_000_001m, (Models.PaymentStatus)99));
         Assert.Contains(result.Errors, e => e.PropertyName == "Amount");
         Assert.Contains(result.Errors, e => e.PropertyName == "PaymentStatus");
+    }
+
+    [Fact]
+    public void Valid_cash_payment_passes() =>
+        Assert.True(_cash.Validate(new RecordCashPaymentRequest(2500m, "Owner", "Paid in cash at the session", DateTime.UtcNow.AddHours(-2))).IsValid);
+
+    [Fact]
+    public void Cash_payment_needs_who_and_why()
+    {
+        var result = _cash.Validate(new RecordCashPaymentRequest(2500m, "", "", null));
+        Assert.Contains(result.Errors, e => e.PropertyName == "RecordedBy");
+        Assert.Contains(result.Errors, e => e.PropertyName == "Note");
+    }
+
+    [Fact]
+    public void Cash_payment_rejects_zero_amount_and_a_future_date()
+    {
+        var result = _cash.Validate(new RecordCashPaymentRequest(0m, "Owner", "Cash at the desk", DateTime.UtcNow.AddDays(1)));
+        Assert.Contains(result.Errors, e => e.PropertyName == "Amount");
+        Assert.Contains(result.Errors, e => e.PropertyName == "ReceivedAt");
     }
 
     [Fact]

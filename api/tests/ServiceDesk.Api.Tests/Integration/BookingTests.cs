@@ -49,6 +49,46 @@ public class BookingTests(PostgresApiFactory factory) : DatabaseTest(factory)
     }
 
     [Fact]
+    public async Task Cash_payment_marks_the_booking_Paid_and_records_who_and_why()
+    {
+        var customer = await AddCustomerAsync();
+        var booking = await AddBookingAsync(customer.Id, 2500m);
+        var receivedAt = DateTime.UtcNow.AddHours(-1);
+
+        var response = await Client().PostAsJsonAsync($"/api/bookings/{booking.Id}/cash-payment",
+            new { amount = 2500, recordedBy = " Owner ", note = "Paid in cash at the session", receivedAt });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var saved = await Db(db => db.Bookings.SingleAsync(b => b.Id == booking.Id));
+        Assert.Equal((PaymentStatus.Paid, PaymentMethod.Cash, "Owner", "Paid in cash at the session"),
+            (saved.PaymentStatus, saved.PaymentMethod!.Value, saved.PaymentRecordedBy, saved.PaymentNote));
+        Assert.Null(saved.PaymentId);
+        Assert.True(Math.Abs((saved.PaidAt!.Value - receivedAt).TotalSeconds) < 1);
+    }
+
+    [Fact]
+    public async Task Cash_payment_needs_the_exact_amount_and_an_unpaid_booking()
+    {
+        var customer = await AddCustomerAsync();
+        var pending = await AddBookingAsync(customer.Id, 2500m);
+        var paid = await AddBookingAsync(customer.Id, 2500m, PaymentStatus.Paid);
+        var refunded = await AddBookingAsync(customer.Id, 2500m, PaymentStatus.Refunded);
+        var client = Client();
+        object Cash(decimal amount) => new { amount, recordedBy = "Owner", note = "Cash at the desk" };
+
+        var wrongAmount = await client.PostAsJsonAsync($"/api/bookings/{pending.Id}/cash-payment", Cash(2000));
+        var alreadyPaid = await client.PostAsJsonAsync($"/api/bookings/{paid.Id}/cash-payment", Cash(2500));
+        var wasRefunded = await client.PostAsJsonAsync($"/api/bookings/{refunded.Id}/cash-payment", Cash(2500));
+        var unknown = await client.PostAsJsonAsync("/api/bookings/999999/cash-payment", Cash(2500));
+        var noReason = await client.PostAsJsonAsync($"/api/bookings/{pending.Id}/cash-payment", new { amount = 2500, recordedBy = "Owner", note = "" });
+
+        Assert.Equal(
+            (HttpStatusCode.Conflict, HttpStatusCode.Conflict, HttpStatusCode.Conflict, HttpStatusCode.NotFound, HttpStatusCode.BadRequest),
+            (wrongAmount.StatusCode, alreadyPaid.StatusCode, wasRefunded.StatusCode, unknown.StatusCode, noReason.StatusCode));
+        Assert.Equal(PaymentStatus.Pending, (await Db(db => db.Bookings.SingleAsync(b => b.Id == pending.Id))).PaymentStatus);
+    }
+
+    [Fact]
     public async Task Payment_link_without_Razorpay_keys_is_503()
     {
         var customer = await AddCustomerAsync();
