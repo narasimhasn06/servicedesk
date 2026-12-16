@@ -6,8 +6,8 @@
 | Author | Narasimha Murthy SN |
 | Test project | `api/tests/ServiceDesk.Api.Tests` (xUnit 2.9, Microsoft.AspNetCore.Mvc.Testing, Testcontainers.PostgreSql 4.4, coverlet) |
 | Run | `dotnet test api/ServiceDesk.slnx` (Docker must be running for the integration tests) — also runs in GitHub Actions on every push to any branch and every pull request |
-| Inventory | **98 test cases, all passing in CI**: 76 unit tests in 10 classes + 22 integration tests in 4 classes (theory rows counted separately) |
-| Last CI run | 15 December 2026 — 98 passed, 0 failed |
+| Inventory | **104 test cases, all passing in CI**: 79 unit tests in 10 classes + 25 integration tests in 4 classes (theory rows counted separately) |
+| Last CI run | 16 December 2026 — 104 passed, 0 failed (GitHub Actions, PostgreSQL 17 in Docker) |
 
 Related: [Requirements](01-requirements-use-cases.md) · [LLD](03-low-level-design.md) · [System tests](05-system-test-cases.md)
 
@@ -84,6 +84,9 @@ executed by CI.
 | UT-VAL-08 | `Email_longer_than_the_database_column_fails` | UC-02, UC-12 | B | 301-character email (customer and intake); 300-character email | 301: error on `Email`; 300: valid | Automated |
 | UT-VAL-09 | `Invalid_phone_fails` | UC-14 | N | Phone `call me maybe` | Error on `Phone` | Automated |
 | UT-VAL-10 | `Update_booking_rejects_out_of_range_amount_and_unknown_status` | UC-18 | B/N | Amount 1,000,001; status 99 | Errors on `Amount` and `PaymentStatus` | Automated |
+| UT-VAL-11 | `Valid_cash_payment_passes` | UC-33 | P | ₹2,500, recordedBy Owner, a note, received 2 hours ago | Valid | Automated |
+| UT-VAL-12 | `Cash_payment_needs_who_and_why` | UC-33 | N | Empty recordedBy and note | Errors on RecordedBy and Note | Automated |
+| UT-VAL-13 | `Cash_payment_rejects_zero_amount_and_a_future_date` | UC-33 | B/N | Amount 0, received tomorrow | Errors on Amount and ReceivedAt | Automated |
 
 ### 2.3 AI triage service — `LeadTriageTests`
 
@@ -193,11 +196,14 @@ All run in one xUnit collection (`database`) sharing one container; each test cr
 | IT-BK-03 | · `A_paid_booking_keeps_its_amount_but_can_be_refunded` | UC-18, BR-22 | Paid booking: change amount; then Refunded | 409; then 204, amount unchanged, Refunded | Automated |
 | IT-BK-04 | · `Payment_link_without_Razorpay_keys_is_503` | UC-20, finding 9 | No Razorpay keys, Pending booking | 503 | Automated |
 | IT-BK-05 | · `Existing_payment_link_is_returned_without_calling_Razorpay` | UC-20, BR-14 | Booking already has a link, no keys | 200 with the same link | Automated |
+| IT-BK-06 | · `Cash_payment_marks_the_booking_Paid_and_records_who_and_why` | UC-33 | Cash ₹2,500 on a Pending ₹2,500 booking, received an hour ago | 200; Paid, method Cash, recordedBy trimmed, note stored, no payment id, paidAt = received time | Automated |
+| IT-BK-07 | · `Cash_payment_needs_the_exact_amount_and_an_unpaid_booking` | UC-33, BR-22 | Wrong amount; already Paid; Refunded; unknown id; empty note | 409, 409, 409, 404, 400; booking stays Pending | Automated |
 | IT-WH-01 | Webhook · `Signed_payment_marks_the_booking_Paid_and_records_the_event` | UC-22 | Correctly signed `payment_link.paid`, ₹1,500 | 200; Paid, `pay_it_1`, `paidAt`; 1 event row | Automated |
 | IT-WH-02 | · `The_same_event_is_processed_once_even_when_delivered_twice_at_the_same_moment` | BR-16 | Same event twice in parallel, then a retry | All 200; 1 event row; Paid | Automated |
 | IT-WH-03 | · `Wrong_amount_is_recorded_but_not_applied` | BR-17 | amount_paid 100 paise for ₹1,500 | 200; Pending; event stored | Automated |
 | IT-WH-04 | · `Unknown_payment_link_is_recorded_and_ignored` | UC-22 AF-2 | Link id with no booking | 200; event stored | Automated |
 | IT-WH-05 | · `Forged_or_wrongly_signed_events_change_nothing` | BR-15 | Body changed after signing; wrong secret | 400, 400; Pending; no event rows | Automated |
+| IT-WH-06 | · `A_link_paid_after_a_cash_payment_changes_nothing` | UC-22, UC-33 | Cash recorded, then the Razorpay link is paid | Both 200; booking stays Cash with no payment id; event recorded | Automated |
 | IT-RT-01 | ReportAndTriage · `Daily_report_counts_india_days_not_utc_days` | UC-23, BR-18 | Leads at 18:29:59 and 18:30 UTC on 9 Mar 2020; bookings on the 10th (paid ₹2,000, pending ₹500) | 9th: 1 lead; 10th: 1 lead, 2 bookings, 1 paid, revenue 2,000, pending 500, `Asia/Kolkata` | Automated |
 | IT-RT-02 | · `Top_customers_are_ranked_by_paid_revenue_with_today_excluded` | UC-24 | Two customers tied on paid revenue yesterday, one pending booking, one huge payment today | Tie broken by customer id; correct revenue and counts; today's customer absent | Automated |
 | IT-RT-03 | · `Triage_saves_the_suggestion_on_the_lead_and_logs_each_attempt` | UC-09, UC-11 | Fake AI answer; enquiry contains a phone number | 200; lead Done/hot/Career coaching with `aiTriagedAt`; one `AiCalls` row `ok` for the lead; phone not sent to the AI; usage report counts it | Automated |
@@ -242,7 +248,7 @@ All run in one xUnit collection (`database`) sharing one container; each test cr
 | BR-16 exactly once | IT-WH-02 |
 | BR-17 amount must match | IT-WH-03 |
 | BR-18 IST days | UT-TIME-01, 02, UT-SEC-05, IT-RT-01 |
-| BR-22 Paid only via webhook | UT-BR-01…12, IT-BK-02, 03 |
+| BR-22 Paid only via webhook or a recorded cash payment | UT-BR-01…12, UT-VAL-11…13, IT-BK-02, 03, 06, 07, IT-WH-06 |
 | NFR-01 API key | UT-SEC-01, 02, 04, 06, 08, 09, 12…15 |
 
 ## 5. Proposed next tests

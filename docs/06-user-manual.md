@@ -162,7 +162,17 @@ Calling it twice returns the same link. A Paid booking cannot get a new link (40
 ### Change or cancel a booking
 - Change time/amount: `PUT /api/bookings/{id}` with `startsAt`, `amount`, `paymentStatus`. A paid booking can be rescheduled, but its amount can't change.
 - Cancel: `DELETE /api/bookings/{id}`.
-- You can't set *Paid* by hand (409): a booking becomes Paid only when Razorpay confirms the payment. To refund, set a Paid booking to *Refunded* (refund the money in Razorpay itself).
+- You can't set *Paid* with `PUT` (409). A booking becomes Paid when Razorpay confirms the payment, or when you record cash (below). To refund, set a Paid booking to *Refunded* (refund the money in Razorpay itself).
+
+### Record a cash payment
+When a customer pays in cash or by a transfer at the desk:
+`POST /api/bookings/{id}/cash-payment`
+```json
+{ "amount": 2500, "recordedBy": "Owner", "note": "Paid in cash at the session", "receivedAt": "2026-12-16T11:00:00+05:30" }
+```
+- The amount must equal the booking amount exactly (409 "Amount mismatch" otherwise). `receivedAt` is optional (default: now).
+- Who recorded it and why are saved with the booking (`paymentMethod: "Cash"`) and the payment counts in the daily report.
+- If you had already sent a Razorpay link, cancel it in Razorpay. If the customer pays it anyway, the booking stays as cash and the payment needs a refund in Razorpay.
 
 ### See your best customers
 `GET /api/reports/top-customers?days=30&limit=10` — paid revenue per customer over the last 30 full days.
@@ -281,11 +291,11 @@ Non-secret AI settings (endpoint, model `gemini-3.1-flash-lite`, the four servic
 - Push to `main` → GitHub Actions builds and tests; Render rebuilds the Docker image (`api/Dockerfile`) and deploys.
 - Schema change: add a migration locally (`dotnet ef migrations add <Name> --project api/src/ServiceDesk.Api`), then apply it
   to Neon as a separate, deliberate step (take a Neon backup branch first).
-- **Pending migration (Dec 2026): `20261215063000_NormalizeCustomerEmails`.** Apply it to Neon with
+- **Pending migrations (Dec 2026): `20261215063000_NormalizeCustomerEmails` and `20261216080000_AddCashPayments`.** Apply them to Neon with
   `dotnet ef database update --project api/src/ServiceDesk.Api --connection "<Neon connection string>"`. It lower-cases stored
-  emails and adds a case-insensitive unique index. The API works before and after it. If it stops with a unique-index error,
+  emails and adds a case-insensitive unique index; the second adds the cash-payment columns. **Apply them before (or right after) deploying the cash-payment code**: the cash version of the API needs the new columns. The email change works before and after. If it stops with a unique-index error,
   two customers differ only by the case of their email: merge them (move their leads and bookings to one, delete the other), then run it again.
-- Tests: `dotnet test api/ServiceDesk.slnx` needs Docker Desktop running (22 tests start a temporary PostgreSQL).
+- Tests: `dotnet test api/ServiceDesk.slnx` needs Docker Desktop running (25 tests start a temporary PostgreSQL).
 - Reset demo data: run `sql/demo/reset-demo-data.sql` in the Neon SQL editor (deletes all customers, leads and bookings).
 - Performance scripts in `sql/performance/` are for a **local** database only.
 

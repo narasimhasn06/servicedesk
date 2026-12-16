@@ -282,6 +282,7 @@ Common behaviour:
 | B4 | `PUT /api/bookings/{id:int}` | `UpdateBookingRequest(StartsAt, Amount, PaymentStatus)` | 204 | 400, 404, 409 | `BookingRules.CheckManualUpdate` first (§7.1); then overwrites all three fields |
 | B5 | `DELETE /api/bookings/{id:int}` | — | 204 | 404 | |
 | B6 | `POST /api/bookings/{id:int}/payment-link` | — | 200 `PaymentLinkResponse(BookingId, PaymentLinkId, PaymentLinkUrl)` | 404, 409 Already paid, 502 provider error, 503 payments not configured | See §6.4 |
+| B7 | `POST /api/bookings/{id:int}/cash-payment` | `RecordCashPaymentRequest(Amount, RecordedBy, Note, ReceivedAt?)` | 200 `Booking` | 400, 404, 409 already paid / refunded / amount mismatch | Sets Paid, method Cash, who, note, paidAt; logs without the note |
 
 ### 4.4 Reports — `ReportsController`, route `api/reports`
 
@@ -356,6 +357,9 @@ erDiagram
     timestamptz CreatedAt
     varchar50 PaymentLinkId UK "plink_..."
     varchar200 PaymentLinkUrl
+    varchar20 PaymentMethod "Razorpay Cash"
+    varchar100 PaymentRecordedBy
+    varchar500 PaymentNote
     varchar50 PaymentId "pay_..."
     timestamptz PaidAt
   }
@@ -406,6 +410,7 @@ Enum columns (`Status`, `PaymentStatus`, `AiStatus`) are stored as strings via `
 | `20261127164420_AddLeadAiTriage` | Lead AI columns |
 | `20261127180728_AddAiCalls` | AiCalls table |
 | `20261215063000_NormalizeCustomerEmails` | SQL only: lower-cases and trims stored emails, adds `IX_Customers_Email_Lower` (no Designer file: the EF model is unchanged) |
+| `20261216080000_AddCashPayments` | Bookings: `PaymentMethod` varchar(20), `PaymentRecordedBy` varchar(100), `PaymentNote` varchar(500); existing Razorpay-paid rows get method Razorpay |
 
 Applied automatically only in Development; production uses a deliberate `dotnet ef database update` (or script) step.
 
@@ -555,7 +560,7 @@ Unknown enum strings in JSON or query strings fail model binding → 400 before 
 
 | Current status | Requested status | Amount | Result |
 |---|---|---|---|
-| Pending / Failed / Refunded | Paid | any | 409 "A booking becomes Paid only when Razorpay confirms the payment." |
+| Pending / Failed / Refunded | Paid | any | 409 "A booking becomes Paid only when Razorpay confirms the payment." (cash: use B7) |
 | Paid | Pending / Failed | any | 409 "A paid booking can only stay Paid or be marked Refunded." |
 | Paid | Paid / Refunded | changed | 409 "The amount of a paid booking cannot change." |
 | Paid | Paid / Refunded | same | Allowed (reschedule, refund) |
@@ -674,7 +679,7 @@ All ten findings from the first review (15 December 2026) are fixed in the code 
 | 9 | Missing Razorpay keys → `InvalidOperationException` → 500 | `RazorpayClient.IsConfigured`; the endpoint returns **503 "Payments not configured"** (an existing link is still returned) | UT-RZ-04, IT-BK-04, 05 |
 | 10 | No tests against a real database | 22 integration tests on a throwaway PostgreSQL 17 (Testcontainers) for intake, customers, bookings, webhook, reports, triage and the seeder; CI now also runs on every branch | IT-* in [Unit tests §2.11](04-unit-test-cases.md) |
 
-**Deployment note for the live database:** migration `20261215063000_NormalizeCustomerEmails` must be applied to Neon
+**Deployment note for the live database:** migrations `20261215063000_NormalizeCustomerEmails` and `20261216080000_AddCashPayments` must be applied to Neon
 as the usual deliberate step (take a backup branch first). The code works before and after it is applied. If two
 existing customers differ only by the letter case of their email, the migration stops without changing anything;
 merge those two customers first.
@@ -684,5 +689,4 @@ merge those two customers first.
 | Idea | Why |
 |---|---|
 | Catch the unique-violation on a simultaneous duplicate customer insert and return 409 | Two requests in the same millisecond currently give one 500 |
-| A separate "record cash payment" endpoint with a reason and who recorded it | Cash payments can't use the Paid status by design now |
 | Staff logins (JWT) and per-user audit | The shared API key has no individual accountability |

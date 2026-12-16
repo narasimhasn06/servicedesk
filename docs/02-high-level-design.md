@@ -298,7 +298,7 @@ All page-by-page flows: [Flows & architecture](07-system-flows-and-architecture.
 | Performance | Indexes on lead status/createdAt, booking startsAt, covering index for revenue; paging cap 100; N+1 removed |
 | Resilience | AI: timeout + retry + fallback. Razorpay: 15 s timeout → 502. n8n: wake-up, retries, continue-on-error, error workflow |
 | Observability | Health check, request logs, AI usage endpoint, n8n executions list, Telegram failure alerts |
-| CI/CD | GitHub Actions on every push and PR: build, 76 unit tests and 22 PostgreSQL integration tests; Render auto-deploys `main` |
+| CI/CD | GitHub Actions on every push and PR: build, 79 unit tests and 25 PostgreSQL integration tests; Render auto-deploys `main` |
 
 ## 9. Technology stack
 
@@ -319,7 +319,7 @@ Google Sheets · Telegram Bot API · SMTP · PowerShell tools.
 | Event id as primary key | Database guarantees exactly-once even under parallel retries | One extra table |
 | Dapper for the dashboard query | Full control of SQL shape for an index-only scan | Raw SQL to maintain |
 | Emails stored lower-case and matched on `lower(Email)` with its own unique index | Same customer whatever the letter case; works for rows saved before the rule | One extra index |
-| Paid only through the verified webhook | Revenue can't be edited by hand; every Paid booking has a payment id | Cash payments need a separate flow |
+| Paid only through the verified webhook or a recorded cash payment | Revenue can't be edited by hand; every Paid booking has a payment id or a named person and reason | Cash records rely on staff honesty (who and why are stored) |
 | Fixed IST offset instead of a TZ database | India has no DST; identical behaviour on Windows/Linux/Docker | India-only |
 | Migrations manual in production | No surprise schema changes on a live database | One more deploy step |
 

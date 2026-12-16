@@ -420,13 +420,15 @@ stateDiagram-v2
   [*] --> Pending: POST /api/bookings
   Pending --> Pending: payment link created (link id stored)
   Pending --> Paid: webhook payment_link.paid, amount matches
+  Pending --> Paid: cash-payment (amount matches, who and why)
+  Failed --> Paid: cash-payment
   Pending --> Failed: PUT (manual)
   Failed --> Pending: PUT (manual)
   Paid --> Paid: PUT reschedule (amount locked)
   Paid --> Refunded: PUT (manual)
   Pending --> [*]: DELETE
 ```
-Paid can only be reached through a verified Razorpay webhook; `PUT` to Paid, a Paid booking back to Pending/Failed, or a
+Paid can only be reached through a verified Razorpay webhook or a recorded cash payment (exact amount, who and why); `PUT` to Paid, a Paid booking back to Pending/Failed, or a
 changed amount on a Paid booking is refused with 409 (`BookingRules`).
 
 ### 7.3 AI triage status on a lead

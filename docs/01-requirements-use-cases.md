@@ -163,6 +163,7 @@ flowchart LR
 | UC-30 | Check service health | Operator / n8n | `GET /health` |
 | UC-31 | Browse interactive API documentation | Owner / Developer | `/scalar`, `/openapi/v1.json` |
 | UC-32 | Seed or reset demo data | Operator | `DbSeeder`, `sql/demo/reset-demo-data.sql` |
+| UC-33 | Record a cash payment | Owner / Staff | `POST /api/bookings/{id}/cash-payment` |
 
 ---
 
@@ -358,7 +359,7 @@ Business rules: BR-09…BR-12. Tests: UT-AI-01…UT-AI-07, UT-PII-01…07, ST-20
 | Endpoint | `PUT /api/bookings/{id}` — body `startsAt`, `amount`, `paymentStatus` |
 | Validation | amount > 0 and ≤ 1,000,000; paymentStatus one of Pending, Paid, Refunded, Failed. (Past start times are allowed on update) |
 | Success | 204; startsAt converted to UTC |
-| Rules | BR-22: a booking cannot be set to **Paid** by hand; a Paid booking can only stay Paid (e.g. to reschedule) or become Refunded, and its amount cannot change. Otherwise **409** "Payment status can't be changed this way" with the reason |
+| Rules | BR-22: a booking cannot be set to **Paid** through this update (use UC-33 for cash); a Paid booking can only stay Paid (e.g. to reschedule) or become Refunded, and its amount cannot change. Otherwise **409** "Payment status can't be changed this way" with the reason |
 | EF | Not found → 404; invalid body → 400 |
 
 ### UC-19 Delete a booking
@@ -482,6 +483,18 @@ Business rules: BR-09…BR-12. Tests: UT-AI-01…UT-AI-07, UT-PII-01…07, ST-20
 Open `/scalar` to read every endpoint, its schema and examples, and to send requests after entering the API key.
 `/openapi/v1.json` can be imported into Postman or Insomnia.
 
+### UC-33 Record a cash payment
+
+| Field | Description |
+|---|---|
+| Primary actor | Owner / Staff |
+| Goal | Record money received outside Razorpay (cash, a transfer at the desk) so the booking counts as paid |
+| Endpoint | `POST /api/bookings/{id}/cash-payment` — body `amount`, `recordedBy`, `note`, `receivedAt?` |
+| Validation | amount > 0 and ≤ 10,00,000; recordedBy required ≤ 100; note required, 3–500 characters (how and where it was received); receivedAt not in the future |
+| Success | 200 with the booking: `paymentStatus Paid`, `paymentMethod Cash`, `paymentRecordedBy`, `paymentNote`, `paidAt` = receivedAt or now |
+| EF | Not found → 404; already Paid → 409; Refunded → 409 (create a new booking); amount ≠ booking amount → 409 "Amount mismatch"; invalid body → 400 |
+| Notes | A Razorpay link paid later for the same booking changes nothing (the webhook sees it is already Paid); cancel the open link in Razorpay |
+
 ### UC-32 Seed or reset demo data
 
 | Field | Description |
@@ -517,7 +530,7 @@ Open `/scalar` to read every endpoint, its schema and examples, and to send requ
 | BR-19 | CRM rows are matched on Lead ID (no duplicates) | n8n append-or-update |
 | BR-20 | The owner owns the sheet's Status column; automation never overwrites it | CRM Sync design |
 | BR-21 | The daily report is sent even when all numbers are zero | Daily Report workflow |
-| BR-22 | Only a verified Razorpay payment makes a booking Paid; a Paid booking keeps its amount and can only stay Paid or be Refunded | `BookingRules.CheckManualUpdate`, webhook |
+| BR-22 | A booking becomes Paid only through a verified Razorpay payment or a recorded cash payment (exact amount, who and why); a Paid booking keeps its amount and can only stay Paid or be Refunded | `BookingRules.CheckManualUpdate`, webhook, `RecordCashPayment` |
 
 ---
 
@@ -578,6 +591,7 @@ Full schema: [LLD §5](03-low-level-design.md#5-database-design).
 | UC-29 | `ApiKeyFilter` | UT-SEC-01…15 | ST-46…ST-48 |
 | UC-30, UC-31 | `Program.cs` | — | ST-49, ST-50 |
 | UC-32 | `DbSeeder`, `sql/demo` | IT-RT-04 | ST-37, ST-51 |
+| UC-33 | `BookingsController.RecordCashPayment` | UT-VAL-11…13, IT-BK-06, 07, IT-WH-06 | ST-55 |
 | NFR-06 | `sql/performance`, index migration | — | ST-52 |
 | NFR-05 | Logging, `AiCall` | UT-AI-06 | ST-53 |
 | NFR-13, NFR-14 | `ci.yml`, `Dockerfile` | — | ST-54 |

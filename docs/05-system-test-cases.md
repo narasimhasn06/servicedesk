@@ -6,7 +6,7 @@
 | Author | Narasimha Murthy SN |
 | Scope | End-to-end behaviour of the deployed system: API + database + n8n + Google Sheets + email + Telegram + Gemini + Razorpay (test mode) |
 | Test basis | [Requirements (use cases)](01-requirements-use-cases.md), [HLD](02-high-level-design.md), [LLD](03-low-level-design.md) |
-| Total cases | 54 |
+| Total cases | 55 |
 
 ---
 
@@ -132,6 +132,12 @@ Conventions in steps: "Call" = send the HTTP request with header `X-Api-Key: <ke
 | ST-53 | No personal data in logs | High | Submit ST-24's enquiry and triage it; read the API logs and `AiCalls` table | Logs show ids, outcome, timings and mask counts only; `AiCalls` has no text columns filled with enquiry or answer | ⬜ |
 | ST-54 | CI and deployment | Medium | Push a commit to `main` | GitHub Actions restore/build/test green; Render builds the Docker image and serves the new version; `/health` Healthy | ⬜ |
 
+## 10a. Cash payments (UC-33)
+
+| ID | Title | Priority | Steps | Expected result | Result |
+|---|---|---|---|---|---|
+| ST-55 | Record a cash payment | High | 1. Pending ₹2,500 booking → `POST /api/bookings/{id}/cash-payment {amount:2500, recordedBy:"Owner", note:"Paid in cash at the session"}` 2. Same call again 3. Another booking with `amount: 2000` 4. Next day's `GET /api/reports/daily` | 1. 200; `paymentStatus Paid`, `paymentMethod Cash`, who and note stored 2. 409 Already paid 3. 409 Amount mismatch 4. Counted in revenue | ⬜ (automated: IT-BK-06, 07) |
+
 ---
 
 ## 11. Summary
@@ -147,7 +153,8 @@ Conventions in steps: "Call" = send the HTTP request with header `X-Api-Key: <ke
 | Reports | 5 | 3 | 2 |
 | Scheduled automations | 7 | 6 | 1 |
 | Security, platform, NFR | 9 | 2 | 7 |
-| **Total** | **54** | **26** | **28** |
+| Cash payments | 1 | 0 | 1 |
+| **Total** | **55** | **26** | **29** |
 
 ## 12. Defect log template
 
